@@ -48,6 +48,10 @@ GitHub Actions. No agent framework and no paid API.
 
 ## Architecture
 
+[![Animated 3D diagram of how shieldgrpo-agent works](docs/how-it-works-3d.webp)](https://suryanshu24052006.github.io/Suryanshu24052006/#shieldgrpo)
+
+<sub>Click the diagram to rotate it in 3D.</sub>
+
 ```mermaid
 flowchart LR
     U[User request<br/>trusted] --> L[Agent loop]
