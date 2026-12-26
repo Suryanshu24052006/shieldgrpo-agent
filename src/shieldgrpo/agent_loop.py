@@ -7,6 +7,7 @@ environment both use it, so the agent is trained on the same code path it is eva
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -233,6 +234,7 @@ class TransformersEndpoint:
         self, model_id: str, adapter: str | None = None, load_in_4bit: bool = True,
         max_new_tokens: int = 256,
     ) -> None:  # fmt: skip
+        os.environ.setdefault("USE_HUB_KERNELS", "NO")  # see modeling.py
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
