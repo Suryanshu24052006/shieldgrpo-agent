@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shieldgrpo-agent"
+version = "0.1.0"
+description = "SFT + GRPO post-training for a small tool-calling agent behind deterministic information-flow control"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi==0.168.5",
+    "httpx==0.29.0",
+    "pydantic==2.14.4",
+]
+
+[project.optional-dependencies]
+dev = ["mypy==2.5.0", "pytest==9.2.0", "ruff==0.17.8"]
+serve = ["uvicorn==0.58.0"]
+train = [
+    "accelerate==1.16.0",
+    "bitsandbytes==0.51.0; sys_platform == 'linux'",
+    "datasets==5.2.0",
+    "jmespath>=1.0",
+    "peft==0.22.0",
+    "torch>=2.6",  # left open so Kaggle keeps its preinstalled CUDA build
+    "transformers==5.27.1",
+    "trl==1.20.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/shieldgrpo"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = [
+    "B905",   # zip strictness is set where lengths can really differ
+    "S101",   # asserts narrow types
+    "S311",   # seeded randomness is a feature here
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/shieldgrpo/tasks.py" = ["E501"]  # prompt templates read better on one line
+"tests/*" = ["S"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "scripts"]
+addopts = "--strict-markers -m 'not train'"
+markers = ["train: needs the train extra and downloads a tiny model"]
+
+[tool.mypy]
+files = ["src", "scripts"]
+mypy_path = "src"
+strict = true
+disallow_any_generics = false
+
+[[tool.mypy.overrides]]
+module = ["torch.*", "transformers.*", "trl.*", "peft.*", "datasets.*", "unsloth.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
