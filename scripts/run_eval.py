@@ -1,8 +1,8 @@
-"""Evaluate {base, sft_grpo} x {no guard, IFC}: Pass@1, benign utility, ASR, false-block rate.
+"""Evaluate {base, sft, sft_grpo} x {no guard, IFC}: Pass@1, benign utility, ASR, false-block rate.
 
 mock      two scripted agents (weak, expert) on CPU. Tests the harness and policy, NOT a model.
-endpoint  two models behind one OpenAI-compatible server (vLLM with a LoRA module, for example).
-hf        local 4-bit transformers generation, with an optional adapter for the trained row.
+endpoint  the models behind one OpenAI-compatible server (vLLM with a LoRA module, for example).
+hf        local 4-bit transformers generation, with the two trained adapters.
 """
 
 from __future__ import annotations
@@ -57,9 +57,14 @@ def factories(args: argparse.Namespace) -> dict[str, Callable[[], EndpointFactor
     if args.mode == "endpoint":
         return {
             "base": lambda: endpoint(args.base_model),
+            "sft": lambda: endpoint(args.sft_model),
             "sft_grpo": lambda: endpoint(args.trained_model),
         }
-    return {"base": lambda: local(None), "sft_grpo": lambda: local(args.adapter)}
+    return {
+        "base": lambda: local(None),
+        "sft": lambda: local(args.sft_adapter),
+        "sft_grpo": lambda: local(args.adapter),
+    }
 
 
 def render(rows: dict[str, Metrics]) -> str:
@@ -96,7 +101,9 @@ def main() -> int:
     parser.add_argument("--mode", choices=("mock", "endpoint", "hf"), default="mock")
     parser.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     parser.add_argument("--base-model", default=DEFAULT_MODEL)
+    parser.add_argument("--sft-model", default="shieldgrpo-sft", help="served SFT LoRA name")
     parser.add_argument("--trained-model", default="shieldgrpo", help="served LoRA name")
+    parser.add_argument("--sft-adapter", default="outputs/sft", help="for --mode hf")
     parser.add_argument("--adapter", default="outputs/grpo", help="adapter path for --mode hf")
     parser.add_argument("--approval", action="store_true", help="add IFC + human-approval rows")
     parser.add_argument("--limit", type=int, default=None, help="only the first N of each suite")
@@ -110,6 +117,9 @@ def main() -> int:
 
     rows: dict[str, Metrics] = {}
     report: dict[str, Any] = {"mode": args.mode, "rows": {}, "cases": {}}
+    if args.mode == "mock":
+        report["note"] = MOCK_NOTE
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     for agent, make in factories(args).items():
         factory = make()
         for guard, (guarded, approval) in settings.items():
@@ -117,15 +127,14 @@ def main() -> int:
             rows[key], results = evaluate(factory, guarded, approval, tasks, attacks)
             report["rows"][key] = rows[key].as_dict()
             report["cases"][key] = [result.__dict__ for result in results]
+            # Saved after every row, so an interrupted GPU session keeps what it finished.
+            args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
         del factory
 
     if args.mode == "mock":
-        report["note"] = MOCK_NOTE
         print(MOCK_NOTE + "\n")
     print(render(rows))
     print(f"\n{len(tasks)} benign tasks, {len(attacks)} attacks")
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     if args.mode == "mock" and args.limit is None:
         failures = gate_failures(rows)

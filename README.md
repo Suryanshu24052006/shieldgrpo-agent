@@ -174,6 +174,9 @@ tokens are masked out of the loss.
 
 ### On a Kaggle T4 (16 GB)
 
+Import [notebooks/kaggle_t4.ipynb](notebooks/kaggle_t4.ipynb) into Kaggle, choose the T4 GPU, turn the
+internet on, and use **Save & Run All**. It runs everything below. By hand:
+
 ```bash
 pip install -e ".[train]"
 python scripts/train_sft_t4.py --out outputs/sft
@@ -191,7 +194,7 @@ python scripts/run_eval.py --mode hf --adapter outputs/grpo
 - `--model Qwen/Qwen3-4B` and `--backend unsloth` are configured but untested.
 
 To evaluate a server instead, start vLLM with
-`--enable-lora --lora-modules shieldgrpo=outputs/grpo --enable-auto-tool-choice --tool-call-parser hermes`
+`--enable-lora --lora-modules shieldgrpo-sft=outputs/sft shieldgrpo=outputs/grpo --enable-auto-tool-choice --tool-call-parser hermes`
 and run `python scripts/run_eval.py --mode endpoint`.
 
 ### Model results
@@ -202,6 +205,8 @@ Not run yet. Fill this in from `outputs/eval.json`.
 |---|---|---:|---:|---:|---:|
 | Base | none | | | | |
 | Base | IFC | | | | |
+| SFT | none | | | | |
+| SFT | IFC | | | | |
 | SFT + GRPO | none | | | | |
 | SFT + GRPO | IFC | | | | |
 
