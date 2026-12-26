@@ -53,3 +53,11 @@ def _load_unsloth(source: str, new_adapter: bool) -> tuple[Any, Any]:
             model, use_gradient_checkpointing="unsloth", random_state=7, **LORA
         )
     return model, tokenizer
+
+
+def peak_vram() -> str:
+    import torch
+
+    if not torch.cuda.is_available():
+        return "peak VRAM: no GPU"
+    return f"peak VRAM reserved: {torch.cuda.max_memory_reserved() / 2**30:.2f} GiB"

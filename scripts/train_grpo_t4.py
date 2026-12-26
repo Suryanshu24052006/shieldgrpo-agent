@@ -73,7 +73,7 @@ def main() -> None:
         import unsloth  # noqa: F401  (must be imported before trl to apply its patches)
     from trl import GRPOConfig
 
-    from shieldgrpo.modeling import load_model_and_tokenizer
+    from shieldgrpo.modeling import load_model_and_tokenizer, peak_vram
     from shieldgrpo.trl_integration import (
         REWARD_FUNCTIONS,
         REWARD_WEIGHTS,
@@ -96,6 +96,7 @@ def main() -> None:
     )
     trainer.train(resume_from_checkpoint=args.resume or None)
     trainer.save_model(args.out)
+    print(peak_vram())
     print(f"saved GRPO adapter to {args.out}")
 
 

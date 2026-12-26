@@ -1,4 +1,4 @@
-.venv/
+.venv*/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -8,3 +8,4 @@ __pycache__/
 outputs/
 data/
 .env
+kaggle_run/

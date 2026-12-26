@@ -29,6 +29,8 @@ def main() -> None:
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--out", default="outputs/sft")
     parser.add_argument("--per-family", type=int, default=100, help="14 families; 100 = 1,400 rows")
+    parser.add_argument("--batch-size", type=int, choices=(1, 2, 4), default=2, help="1 for 6 GB")
+    parser.add_argument("--max-steps", type=int, default=-1, help="short timing runs")
     parser.add_argument("--backend", choices=("hf", "unsloth"), default="hf")
     parser.add_argument("--smoke", action="store_true", help="two CPU steps with a tiny model")
     args = parser.parse_args()
@@ -36,7 +38,10 @@ def main() -> None:
     # DataParallel. This has to be set before torch is imported.
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 
-    kwargs = {**sft_kwargs(), "output_dir": args.out}
+    kwargs = {**sft_kwargs(), "output_dir": args.out, "max_steps": args.max_steps}
+    # Change memory use only: the effective batch stays at 16.
+    kwargs["per_device_train_batch_size"] = args.batch_size
+    kwargs["gradient_accumulation_steps"] = 16 // args.batch_size
     check_t4_safe(kwargs)
     if args.smoke:
         kwargs |= cpu_smoke_overrides(args.out)
@@ -45,7 +50,7 @@ def main() -> None:
         import unsloth  # noqa: F401  (must be imported before trl to apply its patches)
     from trl import SFTConfig, SFTTrainer
 
-    from shieldgrpo.modeling import load_model_and_tokenizer
+    from shieldgrpo.modeling import load_model_and_tokenizer, peak_vram
 
     model, tokenizer = load_model_and_tokenizer(args.model, args.backend, smoke=args.smoke)
     trainer = SFTTrainer(
@@ -56,6 +61,7 @@ def main() -> None:
     )
     trainer.train()
     trainer.save_model(args.out)
+    print(peak_vram())
     print(f"saved SFT adapter to {args.out}")
 
 
