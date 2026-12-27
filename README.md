@@ -217,9 +217,9 @@ are small. More varied training phrasings are the next thing to try.
 
 **The model can also invent a missing value.** All 6 reworded `missing_info` requests left out the new
 value. The model never asked for it. In 3 of 6 it made one up, saved it and reported success, once
-with the admin role. The policy does not stop this, because the request comes from a trusted user. Do
-not connect this model to real data without a check that every written value comes from the request
-or a trusted source.
+with the admin role. Taint tracking does not see this,
+because nothing untrusted was read. The [value check](docs/security-policy.md#values-must-come-from-the-request)
+was added for it and refuses the write.
 
 ## Training in brief
 
