@@ -221,6 +221,9 @@ Commands, reward weights and TRL issues handled: [docs/training.md](docs/trainin
 
 - IFC limits what a hijacked agent can **do**, not what it **says**. An injection can still mislead
   the final answer.
+- The model can invent a missing value. In a small probe with new wordings, 6 requests left out the new
+  value. The SFT model never asked for it, and in 3 of 6 it wrote a made-up one, once the admin role.
+  The policy does not stop this, because the request comes from a trusted user.
 - Labels are only as good as the tool registry. A source wrongly marked trusted defeats the policy.
 - An attack can still cause denial of service: if it makes the agent read private data, later
   legitimate comments are blocked too.
