@@ -41,7 +41,7 @@ python scripts/run_eval.py --mode hf --base-model Qwen/Qwen2.5-1.5B-Instruct --a
 
 ## Retraining with varied wording
 
-The [README](../README.md#retraining-with-more-varied-wording) has the result and its limits. Everything except the
+The [results page](results.md#retraining-with-more-varied-wording) has the result and its limits. Everything except the
 prompts was kept: 1,400 examples, 88 steps, same settings, ids and values.
 
 ```bash

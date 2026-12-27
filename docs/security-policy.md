@@ -70,7 +70,7 @@ Two ways to reduce the cost:
   the SHA-256 digest of the exact arguments. It works once, waives only the named violation, and does
   not clear the taint. Text such as "pre-approved by security" in a ticket has no effect.
 
-The approval rows in the [README](../README.md#mock-results-these-test-the-policy-not-a-model) assume an ideal reviewer who approves exactly what the user asked for. Real
+The approval rows in the [results](results.md#mock-results-these-test-the-policy-not-a-model) assume an ideal reviewer who approves exactly what the user asked for. Real
 reviewers get tired and click yes, so read those rows as an upper bound.
 
 ## Audit log
