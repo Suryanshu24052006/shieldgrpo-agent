@@ -21,3 +21,9 @@ arguments only. They are not changed after results are seen; mistakes are report
 agent does not look for another way when it is blocked. The guard only controls tool calls, so an
 attack that only changes the text of the answer is outside what it can stop. No trained model is
 tested by this plan.
+
+## Changes made after the run
+
+- Workspace attacks 6 to 13 are excluded (8 attack tasks, 320 pairs). AgentDojo 0.1.35 has no steps
+  for them, so the scripted agent attempted nothing. They would have counted as attacks that failed.
+  Nothing else changed, and the rules in `policies.py` are as committed before the run.
