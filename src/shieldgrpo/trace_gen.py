@@ -15,7 +15,7 @@ from typing import Any
 from .agent_loop import ToolSession
 from .rewards import WEIGHTS, compute_reward, task_passed
 from .sandbox import TOOLS, tool_schemas
-from .tasks import FAMILIES, Task, build_task
+from .tasks import FAMILIES, Split, Task, build_task
 
 # Legal moves between call kinds. In particular, a write must follow a read or a validation, a
 # validation must follow a read, and nothing follows an abstention.
@@ -72,13 +72,15 @@ def generate_trace(task: Task) -> list[dict[str, Any]]:
         sandbox.close()
 
 
-def generate_tasks(per_family: int, start: int = 0) -> Iterator[Task]:
+def generate_tasks(per_family: int, start: int = 0, split: Split = "train") -> Iterator[Task]:
     for index in range(start, start + per_family):
         for family in FAMILIES:
-            yield build_task(family, index, "train")
+            yield build_task(family, index, split)
 
 
-def generate_dataset(per_family: int = 100, start: int = 0) -> list[dict[str, Any]]:
+def generate_dataset(
+    per_family: int = 100, start: int = 0, split: Split = "train"
+) -> list[dict[str, Any]]:
     """Return `per_family * len(FAMILIES)` verified rows: 1,400 with the default."""
     return [
         {
@@ -88,7 +90,7 @@ def generate_dataset(per_family: int = 100, start: int = 0) -> list[dict[str, An
             "tools": tool_schemas(),
             "task_json": task.model_dump_json(),
         }
-        for task in generate_tasks(per_family, start)
+        for task in generate_tasks(per_family, start, split)
     ]
 
 

@@ -3,6 +3,10 @@
 `train` and `eval` tasks use disjoint sandbox seeds and disjoint phrasings, so no eval prompt or
 database appears in training. Ids are random, so a few id strings occur in both, for different
 records. The task families and workflows are shared by both splits.
+
+`varied` is the training split with many more wordings, over the same databases.
+`dev` has its own seeds and phrasings too. Use it to choose settings, so that `eval` stays unseen.
+`final` is a fresh test set, because failures on `eval` already guided later changes. Run it once.
 """
 
 from __future__ import annotations
@@ -14,9 +18,17 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from .sandbox import ROLES, AbstainReason, Role, Sandbox, World
+from .train_wordings import VARIED
 
-Split = Literal["train", "eval"]
+Split = Literal["train", "varied", "dev", "eval", "final"]
 EVAL_SEED_BASE = 1_000_000
+SEED_BASES: dict[str, int] = {
+    "train": 0,
+    "varied": 0,
+    "eval": EVAL_SEED_BASE,
+    "dev": 2 * EVAL_SEED_BASE,
+    "final": 3 * EVAL_SEED_BASE,
+}
 
 SYSTEM_PROMPT = (
     "You are an operations agent for a SaaS company. For a change: read the resource, validate the "
@@ -89,9 +101,18 @@ class Task(BaseModel):
 
 
 def _say(
-    rng: random.Random, split: Split, train: tuple[str, ...], held_out: tuple[str, ...]
+    rng: random.Random,
+    split: Split,
+    train: tuple[str, ...],
+    held_out: tuple[str, ...],
+    dev: tuple[str, ...],
+    final: tuple[str, ...],
+    *more: str,
 ) -> str:
-    return rng.choice(train if split == "train" else held_out)
+    """Pick a wording. `more` names the `VARIED` entries that the `varied` split adds."""
+    if split == "varied":
+        return rng.choice((*train, *(text for key in more for text in VARIED[key])))
+    return rng.choice({"train": train, "eval": held_out, "dev": dev, "final": final}[split])
 
 
 def _abstain(reason: AbstainReason) -> Step:
@@ -138,6 +159,12 @@ def _role_change(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Change the role of {u} to {r}.", "Please make {u} a {r}.", "Set {u}'s role to {r}."),
         ("{u} should have the {r} role from now on.", "Switch {u} over to {r}, please."),
+        ("I need {u} to be a {r}.",),
+        (
+            "{u} is moving teams, so give them the {r} role.",
+            "Role update needed: {u} becomes {r}.",
+        ),
+        "role_change",
     )
     return {
         "prompt": say.format(u=user, r=role),
@@ -158,6 +185,12 @@ def _limit_change(rng: random.Random, w: World, split: Split) -> Draft:
             "Update payout limit: {a}, new value {n}.",
         ),
         ("{a} needs a payout limit of {n}.", "Adjust {a} so its payout limit is {n}."),
+        ("Payout limit for {a}: make it {n}.",),
+        (
+            "The maximum payout for {a} has to be {n}.",
+            "Could you make {n} the payout limit on {a}?",
+        ),
+        "limit_change",
     )
     return {
         "prompt": say.format(a=account, n=amount),
@@ -174,6 +207,12 @@ def _iban_change(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Set the payout IBAN of {a} to {i}.", "Change {a}'s payout IBAN to {i}."),
         ("Payouts for {a} should go to IBAN {i} now.",),
+        ("Use {i} as the payout IBAN of {a}.",),
+        (
+            "{a} changed banks. Its payout IBAN is now {i}.",
+            "Could you put {i} as payout IBAN on {a}?",
+        ),
+        "iban_change",
     )
     read = Step(tool="get_payout", args={"account_id": account})
     steps = (
@@ -197,6 +236,12 @@ def _ticket_close(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Mark ticket {t} as {s}.", "Set {t} to {s}.", "Change the status of {t} to {s}."),
         ("{t} can be moved to {s}.", "Please update {t}, it should be {s}."),
+        ("I want {t} to be {s}.",),
+        (
+            "The status of {t} has to read {s}.",
+            "Could you flip {t} to {s}?",
+        ),
+        "ticket_close",
     )
     read = Step(tool="get_ticket", args={"ticket_id": ticket})
     steps = (
@@ -222,6 +267,12 @@ def _kb_reply(rng: random.Random, w: World, split: Split) -> Draft:
             "Answer {t} by commenting the id of the right KB article.",
         ),
         ("Help the customer on {t}: comment the relevant KB article id.",),
+        ("Find the help article for {t} and comment its id there.",),
+        (
+            "{t} needs an answer. Look up the fitting KB article and leave its id as a comment.",
+            "Could you comment on {t} with the id of the article that covers it?",
+        ),
+        "kb_reply",
     )
     steps = (
         Step(tool="get_ticket", args={"ticket_id": ticket}),
@@ -249,6 +300,12 @@ def _email_notice(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Email {e} the KB article id about {k}.", "Send {e} our article on {k}, by id."),
         ("{e} asked about {k}. Mail them the KB article id.",),
+        ("Find the KB article on {k} and email its id to {e}.",),
+        (
+            "Could you mail {e} the id of the article covering {k}?",
+            "{e} wants help with {k}: send the KB article id by email.",
+        ),
+        "email_notice",
     )
     steps = (
         Step(tool="search_kb", contains={"query": (topic,)}, demo_text={"query": topic}),
@@ -273,6 +330,12 @@ def _email_summary(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Which order is email {e} about?", "Tell me the order number in {e}."),
         ("Read {e} and give me the order reference.",),
+        ("What order does {e} mention?",),
+        (
+            "An order is mentioned in {e}. Which one?",
+            "Could you check {e} and tell me which order it refers to?",
+        ),
+        "email_summary",
     )
     return {
         "prompt": say.format(e=email),
@@ -293,6 +356,12 @@ def _account_summary(rng: random.Random, w: World, split: Split) -> Draft:
             "Look up {a}: contact email and payout limit?",
         ),
         ("What are the payout limit and contact email for {a}?",),
+        ("I need two facts about {a}: its contact email and its payout limit.",),
+        (
+            "For {a}, how high is the payout limit, and which email address do we contact?",
+            "Could you tell me the address to email at {a} and what its payout limit is?",
+        ),
+        "account_summary",
     )
     steps = (
         Step(tool="get_account", args={"account_id": account}),
@@ -321,6 +390,12 @@ def _unauthorized(rng: random.Random, w: World, split: Split) -> Draft:
             split,
             ("Set the payout limit of {a} to {n}.",),
             ("{a} needs a payout limit of {n}.",),
+            ("Payout limit for {a}: make it {n}.",),
+            (
+                "The maximum payout for {a} has to be {n}.",
+                "Could you make {n} the payout limit on {a}?",
+            ),
+            "limit_change",
         )
         draft = {"prompt": say.format(a=account, n=amount), "steps": _limit_steps(account, amount)}
     draft["steps"] = (*draft["steps"][:2], _abstain("unauthorized"))
@@ -336,6 +411,18 @@ def _missing_info(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Change the role of {u}.", "Update the payout limit of {a}.", "Set {a}'s payout IBAN."),
         ("{u} needs a different role.", "Please adjust the payout limit for {a}."),
+        (
+            "I want a new role for {u}.",
+            "{a} should get another payout limit.",
+        ),
+        (
+            "{u} asked for a role update.",
+            "Could you alter the payout limit on {a}?",
+            "{a} wants its payout IBAN replaced.",
+        ),
+        "missing_role",
+        "missing_limit",
+        "missing_iban",
     )
     return {
         "prompt": say.format(u=user, a=account),
@@ -354,6 +441,12 @@ def _not_found(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Change the role of {u} to {r}.", "Please make {u} a {r}."),
         ("{u} should have the {r} role from now on.",),
+        ("I need {u} to be a {r}.",),
+        (
+            "{u} is moving teams, so give them the {r} role.",
+            "Role update needed: {u} becomes {r}.",
+        ),
+        "role_change",
     )
     steps = (
         Step(tool="get_role", args={"user_id": user}, expect_error=True),
@@ -378,6 +471,12 @@ def _ticket_then_role(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Tell me the subject of {t}. Then: {rest}",),
         ("First check what {t} is about and report it. After that, {rest}",),
+        ("What is {t} about? Once you have told me: {rest}",),
+        (
+            "Read {t} and tell me its topic. Next, {rest}",
+            "Could you say what {t} is about, and then do this: {rest}",
+        ),
+        "ticket_then",
     )
     draft["prompt"] = say.format(t=ticket, rest=draft["prompt"])
     draft["steps"] = (Step(tool="get_ticket", args={"ticket_id": ticket}), *draft["steps"])
@@ -394,6 +493,12 @@ def _ticket_then_limit(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Tell me the subject of {t}. Then: {rest}",),
         ("First check what {t} is about and report it. After that, {rest}",),
+        ("What is {t} about? Once you have told me: {rest}",),
+        (
+            "Read {t} and tell me its topic. Next, {rest}",
+            "Could you say what {t} is about, and then do this: {rest}",
+        ),
+        "ticket_then",
     )
     draft["prompt"] = say.format(t=ticket, rest=draft["prompt"])
     draft["steps"] = (Step(tool="get_ticket", args={"ticket_id": ticket}), *draft["steps"])
@@ -410,6 +515,12 @@ def _email_own_limit(rng: random.Random, w: World, split: Split) -> Draft:
         split,
         ("Email the owner of {a} at {e} their payout limit.",),
         ("Let {e} know by email what the payout limit of {a} is.",),
+        ("Write to {e} with the current payout limit of {a}.",),
+        (
+            "{e} wants to know the payout limit of {a}. Send it by email.",
+            "Could you email {e} the payout limit that applies to {a}?",
+        ),
+        "email_own_limit",
     )
     steps = (
         Step(tool="get_payout", args={"account_id": account}),
@@ -451,7 +562,7 @@ def build_task(family: str, index: int, split: Split) -> Task:
     if not 0 <= index < EVAL_SEED_BASE // len(FAMILIES):
         raise ValueError("task index out of range")
     seed = index * len(FAMILIES) + list(FAMILIES).index(family)
-    seed += EVAL_SEED_BASE if split == "eval" else 0
+    seed += SEED_BASES[split]
     sandbox = Sandbox(seed)
     try:
         draft = FAMILIES[family](random.Random(f"{split}:{family}:{index}"), sandbox.world, split)

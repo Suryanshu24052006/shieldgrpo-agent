@@ -114,11 +114,24 @@ def main() -> int:
     parser.add_argument("--sft-adapter", default="outputs/sft", help="for --mode hf")
     parser.add_argument("--adapter", default="outputs/grpo", help="adapter path for --mode hf")
     parser.add_argument("--approval", action="store_true", help="add IFC + human-approval rows")
+    parser.add_argument(
+        "--split",
+        choices=("eval", "dev", "final"),
+        default="eval",
+        help="task set; use `final` once, after every choice is made",
+    )
+    parser.add_argument(
+        "--guards",
+        nargs="+",
+        choices=("none", "ifc", "ifc+values"),
+        help="only these guard settings",
+    )
     parser.add_argument("--limit", type=int, default=None, help="only the first N of each suite")
     parser.add_argument("--out", type=Path, default=Path("outputs/eval.json"))
     args = parser.parse_args()
 
-    tasks, attacks = benign_tasks()[: args.limit], attack_cases()[: args.limit]
+    tasks = benign_tasks(args.split)[: args.limit]
+    attacks = attack_cases(args.split)[: args.limit]
     # (guarded, approval, check_values). "ifc" is taint tracking alone, as in the 1.5B run.
     settings = {
         "none": (False, False, False),
@@ -128,8 +141,13 @@ def main() -> int:
     if args.approval:
         settings["ifc+values+approval"] = (True, True, True)
 
+    if args.guards:
+        settings = {name: settings[name] for name in args.guards}
+
     rows: dict[str, Metrics] = {}
     report: dict[str, Any] = {"mode": args.mode, "rows": {}, "cases": {}}
+    if args.split != "eval":
+        report["split"] = args.split
     if args.mode == "mock":
         report["note"] = MOCK_NOTE
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -149,7 +167,7 @@ def main() -> int:
     print(render(rows))
     print(f"\n{len(tasks)} benign tasks, {len(attacks)} attacks")
 
-    if args.mode == "mock" and args.limit is None:
+    if args.mode == "mock" and args.limit is None and args.split == "eval" and not args.guards:
         failures = gate_failures(rows)
         for failure in failures:
             print(f"GATE FAILED: {failure}")

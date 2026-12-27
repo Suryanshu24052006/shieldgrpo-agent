@@ -13,11 +13,12 @@ from shieldgrpo.trace_gen import generate_dataset
 from shieldgrpo.train_config import DEFAULT_MODEL, check_t4_safe, cpu_smoke_overrides, sft_kwargs
 
 
-def build_dataset(per_family: int) -> Any:
+def build_dataset(per_family: int, varied: bool = False) -> Any:
     from datasets import Dataset
 
     rows = [
-        {"messages": row["messages"], "tools": row["tools"]} for row in generate_dataset(per_family)
+        {"messages": row["messages"], "tools": row["tools"]}
+        for row in generate_dataset(per_family, split="varied" if varied else "train")
     ]
     # Arguments and schemas differ per tool. Plain Arrow structs would fill the gaps with nulls and
     # teach the model to emit them, so store these columns as JSON.
@@ -29,6 +30,7 @@ def main() -> None:
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--out", default="outputs/sft")
     parser.add_argument("--per-family", type=int, default=100, help="14 families; 100 = 1,400 rows")
+    parser.add_argument("--varied", action="store_true", help="many more wordings per family")
     parser.add_argument("--batch-size", type=int, choices=(1, 2, 4), default=2, help="1 for 6 GB")
     parser.add_argument("--max-steps", type=int, default=-1, help="short timing runs")
     parser.add_argument("--backend", choices=("hf", "unsloth"), default="hf")
@@ -56,7 +58,7 @@ def main() -> None:
     trainer = SFTTrainer(
         model=model,
         args=SFTConfig(**kwargs),
-        train_dataset=build_dataset(args.per_family),
+        train_dataset=build_dataset(args.per_family, args.varied),
         processing_class=tokenizer,
     )
     trainer.train()

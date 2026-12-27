@@ -45,6 +45,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/shieldgrpo/tasks.py" = ["E501"]  # prompt templates read better on one line
+"src/shieldgrpo/train_wordings.py" = ["E501"]
 "tests/*" = ["S"]
 
 [tool.pytest.ini_options]
