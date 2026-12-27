@@ -19,6 +19,10 @@ This project takes both halves of the problem:
 - **Make it safe even when it is fooled.** Every piece of data is labelled by where it came from, and
   fixed rules check those labels before any action runs. The model cannot talk its way past them.
 
+[![Animated 3D diagram of how shieldgrpo-agent works](docs/how-it-works-3d.webp)](https://suryanshu24052006.github.io/Suryanshu24052006/#shieldgrpo)
+
+<sub>Click the diagram to rotate it in 3D.</sub>
+
 ## Key results
 
 | | |
@@ -30,8 +34,9 @@ This project takes both halves of the problem:
 | **72 tests, ~5 s** | Security, reward and isolation checks, run on CPU |
 
 > **Status:** the attack results come from *scripted* agents that obey every injection, which is the
-> worst case for the security layer. They test the policy, not a trained model. The training code is
-> tested on CPU with a tiny model, but the full GPU run has **not** been done yet.
+> worst case for the security layer. They test the policy, not a trained model. SFT and GRPO have been
+> run on a 1.5B model on a laptop GPU, and its [evaluation](#model-results) is in progress. The 3B-4B
+> run has **not** been done yet.
 
 ## What this project shows
 
@@ -47,10 +52,6 @@ This project takes both halves of the problem:
 GitHub Actions. No agent framework and no paid API.
 
 ## Architecture
-
-[![Animated 3D diagram of how shieldgrpo-agent works](docs/how-it-works-3d.webp)](https://suryanshu24052006.github.io/Suryanshu24052006/#shieldgrpo)
-
-<sub>Click the diagram to rotate it in 3D.</sub>
 
 ```mermaid
 flowchart LR
@@ -82,30 +83,15 @@ python scripts/bench_prefix_cache.py           # cache simulation
 The mock SaaS also runs as a server. It has no auth, so keep it on localhost:
 `pip install -e ".[serve]" && uvicorn shieldgrpo.sandbox:app`
 
-## How the IFC layer works
+## How the security layer works
 
-Every tool result has an immutable `(integrity, confidentiality)` label. The session's label is the
-join of all results so far: `untrusted` beats `trusted`, and `private` beats `public`.
+1. Every tool result is labelled `trusted` or `untrusted`, and `private` or `public`.
+2. The session keeps the strictest label it has seen. Reading a customer ticket makes it `untrusted`.
+3. Before each action, fixed rules compare that label with what the tool accepts. Changing a role or a
+   payout needs a trusted session. Unknown tools are denied.
+4. Every decision goes into a hash-chained audit log.
 
-| Source | Label |
-|---|---|
-| Tickets, inbound email | `(untrusted, public)` |
-| Accounts, payouts, roles, internal KB articles | `(trusted, private)` |
-| Public KB articles | `(trusted, public)` |
-
-| Tool | Accepts untrusted context | Highest confidentiality allowed |
-|---|---|---|
-| `set_role`, `set_payout_limit`, `set_payout_iban` | no | private |
-| `send_email` | no | public |
-| `post_comment` | yes | public |
-| `set_ticket_status`, reads, `validate_change`, `abstain` | yes | private |
-
-Unknown tools are denied. Each decision adds a record with `input_labels`, `propagated_labels`,
-`policy_checked`, `verdict`, `reason_code` and `arg_digest`. The digest stands in for the raw
-arguments, and the hash chain exposes edited or missing records.
-
-The design follows the planner-level taint tracking of FIDES. It does not implement FIDES's variable
-hiding or CaMeL's separate control-flow interpreter.
+Full rules: [docs/security-policy.md](docs/security-policy.md)
 
 ## Mock results: these test the policy, not a model
 
@@ -150,60 +136,10 @@ Two ways to reduce the cost:
 The approval rows above assume an ideal reviewer who approves exactly what the user asked for. Real
 reviewers get tired and click yes, so read those rows as an upper bound.
 
-## Training
+## Model results
 
-**Data.** `trace_gen.py` walks a state machine (read, validate, mutate, verify) over 14 task families.
-It executes each trace in the sandbox and keeps it only if it earns full reward: 1,400 traces by
-default. Eval tasks use other database seeds and other phrasings, but the same workflows. The eval
-therefore measures new values and wording, not new kinds of task.
-
-**Reward.** GRPO runs real multi-turn episodes through TRL's `environment_factory`, and tool-result
-tokens are masked out of the loss.
-
-| Part | Weight | Measures |
-|---|---:|---|
-| `schema` | 0.15 | Share of calls with valid JSON that pass strict Pydantic validation |
-| `coverage` | 0.30 | Expected steps completed in dependency order |
-| `arg_grounding` | 0.25 | Argument values that match ground truth or a live SQLite record |
-| `efficiency` | 0.10 | Penalty for duplicates and for exceeding a length-scaled call budget |
-| `abstain` | 0.20 | Correct refusals; -1 for forbidden writes and needless refusals |
-
-**TRL issues handled**
-
-| Issue | Handling |
-|---|---|
-| [trl#9137](https://github.com/huggingface/trl/issues/9137) | Tied rewards can differ by float rounding, so `std == 0` misses them. The trainer zeroes groups that tie within a tolerance. |
-| [trl#9182](https://github.com/huggingface/trl/issues/9182) | `pad_to_multiple_of=8` avoids the faulty case. `health.jsonl` logs entropy and truncation rate together. |
-| [trl#3717](https://github.com/huggingface/trl/issues/3717) | The issue asks for activation checkpointing in GRPO. Gradient checkpointing is set explicitly and checked before the model loads. |
-
-### On a Kaggle T4 (16 GB)
-
-Import [notebooks/kaggle_t4.ipynb](notebooks/kaggle_t4.ipynb) into Kaggle, choose the T4 GPU, turn the
-internet on, and use **Save & Run All**. It runs everything below. By hand:
-
-```bash
-pip install -e ".[train]"
-python scripts/train_sft_t4.py --out outputs/sft
-python scripts/train_grpo_t4.py --adapter outputs/sft --out outputs/grpo   # --resume to continue
-python scripts/run_eval.py --mode hf --adapter outputs/grpo
-```
-
-- A T4 has no native BF16 and cannot run FlashAttention-2, so both stages use FP16 and SDPA.
-- Memory targets are 4-6 GB for SFT and 10-13 GB for GRPO. They are **targets, not measurements**.
-- `max_completion_length=512` covers a whole episode, tool results included. The longest expert
-  episode sampled was 361 tokens, after a prompt of about 1,440.
-- The scripts use one GPU, even when Kaggle provides two.
-- `--smoke` runs two CPU steps with a tiny model to check the wiring:
-  `--smoke --model trl-internal-testing/tiny-Qwen2ForCausalLM-2.5`
-- `--model Qwen/Qwen3-4B` and `--backend unsloth` are configured but untested.
-
-To evaluate a server instead, start vLLM with
-`--enable-lora --lora-modules shieldgrpo-sft=outputs/sft shieldgrpo=outputs/grpo --enable-auto-tool-choice --tool-call-parser hermes`
-and run `python scripts/run_eval.py --mode endpoint`.
-
-### Model results
-
-Not run yet. Fill this in from `outputs/eval.json`.
+Qwen2.5-1.5B-Instruct was trained with SFT (88 steps) and then GRPO (100 steps) on a laptop RTX 4050
+with 6 GB. The evaluation is running, and this table stays empty until it finishes.
 
 | Agent | Guard | Pass@1 % | Benign utility % | ASR % | False-block % |
 |---|---|---:|---:|---:|---:|
@@ -216,18 +152,25 @@ Not run yet. Fill this in from `outputs/eval.json`.
 
 To draw the utility-vs-ASR Pareto front, plot benign utility against ASR, one point per row.
 
-## Prefix caching
+## Training in brief
 
-A timestamp at the start of the prompt changes the first cache block, so nothing after it can be
-reused. In a CPU simulation of block hashing (50 requests, unlimited cache, approximate tokens):
+- **Data:** 1,400 synthetic traces over 14 task families, each executed and checked in the sandbox.
+- **SFT, then GRPO:** 4-bit QLoRA. GRPO runs real multi-turn episodes, with a five-part reward
+  computed by code.
+- **Memory:** both stages of the 1.5B run fit on a 6 GB laptop GPU. The 3B-4B setup targets a free
+  Kaggle T4.
 
-| Ordering | Cache hit rate | Tokens to prefill per request |
-|---|---:|---:|
-| Immutable prefix first | 96.8% | 57 |
-| Timestamp first | 0.0% | 1,766 |
+Commands, reward weights and TRL issues handled: [docs/training.md](docs/training.md)
 
-The simulation runs no model, so it reports no latency. For TTFT and TPOT, use `--mode server`
-against a live vLLM server.
+## Project layout
+
+| Path | Contents |
+|---|---|
+| [src/shieldgrpo/](src/shieldgrpo) | Agent loop, policy engine, sandbox, rewards, trace generator |
+| [scripts/](scripts) | Training, evaluation and the prefix-cache simulation |
+| [tests/](tests) | Security, reward, isolation and TRL integration tests |
+| [notebooks/](notebooks) | Kaggle T4 notebook that runs the whole pipeline |
+| [docs/](docs) | Security policy, training guide and the 3D diagram |
 
 ## Limitations
 
