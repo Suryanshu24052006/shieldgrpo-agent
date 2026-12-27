@@ -56,7 +56,7 @@ GitHub Actions. No agent framework and no paid API.
 ```mermaid
 flowchart LR
     U[User request<br/>trusted] --> L[Agent loop]
-    L <--> M[3B-4B model<br/>SFT + GRPO]
+    L <--> M[1.5B model<br/>SFT + GRPO]
     L -->|tool call| V[Strict JSON +<br/>Pydantic check]
     V --> P{IFC policy engine}
     P -->|allow| S[(Sandbox<br/>FastAPI + SQLite)]
