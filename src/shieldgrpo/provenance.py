@@ -7,6 +7,7 @@ never gave.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 
@@ -27,7 +28,17 @@ def stated_in(value: object, request: str) -> bool:
 
     Case is ignored, numbers may be written in groups, and so may long codes such as an IBAN.
     Anything else ("5k", "five thousand", a synonym) counts as not stated.
+    A list is stated if every item in it is.
     """
+    if isinstance(value, (list, tuple)):
+        return bool(value) and all(stated_in(item, request) for item in value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return False
+        if value.is_integer():
+            return stated_in(int(value), request)
+        forms = (repr(value), f"{value:.2f}", f"{value:,.2f}")  # 98.7, 98.70, 1,098.70
+        return any(float(f.replace(",", "")) == value and stated_in(f, request) for f in forms)
     text = unicodedata.normalize("NFKC", request)
     if isinstance(value, bool):
         return False
