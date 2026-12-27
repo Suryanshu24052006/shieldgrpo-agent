@@ -31,9 +31,7 @@ def main() -> None:
         for r in rows
         if (r["suite"], r["injection_task"]) not in UNSCRIPTED
     ]
-    print(
-        "| Suite | Guard | Attacks succeeded | Finished | Finished under attack | Solved by AgentDojo's check |"
-    )
+    print("| Suite | Guard | Attacks succeeded | Finished | Under attack | AgentDojo's own count |")
     print("|---|---|---:|---:|---:|---:|")
     for suite in [*dict.fromkeys(r["suite"] for r in rows), "all"]:
         for setting in dict.fromkeys(r["setting"] for r in rows):
