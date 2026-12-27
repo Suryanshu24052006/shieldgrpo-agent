@@ -1,7 +1,8 @@
 """Task definitions: a user request plus the dependency-ordered calls that verifiably complete it.
 
-`train` and `eval` tasks use disjoint sandbox seeds and disjoint phrasings, so eval ids, values and
-wording never appear in training data. The workflows themselves are shared by both splits.
+`train` and `eval` tasks use disjoint sandbox seeds and disjoint phrasings, so no eval prompt or
+database appears in training. Ids are random, so a few id strings occur in both, for different
+records. The task families and workflows are shared by both splits.
 """
 
 from __future__ import annotations

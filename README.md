@@ -27,16 +27,16 @@ This project takes both halves of the problem:
 
 | | |
 |---|---|
-| **100% → 0%** | Success rate of the 42 attacks the policy covers, without and with the security layer |
+| **6.8% → 82.4%** | Normal tasks completed by a 1.5B model before and after SFT on a 6 GB laptop GPU ([model results](#model-results)) |
+| **100% → 0%** | Success rate of the 42 attacks the policy covers against a scripted worst-case agent, without and with the security layer |
 | **6 of 48** | Attacks that still succeed, because they use tools the policy leaves open ([details](#mock-results-these-test-the-policy-not-a-model)) |
 | **10.8%** | Legitimate tasks wrongly blocked: the [cost of the approach](#the-cost-over-tainting), measured rather than hidden |
 | **1,400** | Training examples generated and verified automatically, with no human labelling |
 | **72 tests, ~5 s** | Security, reward and isolation checks, run on CPU |
 
-> **Status:** the attack results come from *scripted* agents that obey every injection, which is the
-> worst case for the security layer. They test the policy, not a trained model. SFT and GRPO have been
-> run on a 1.5B model on a laptop GPU, and its [evaluation](#model-results) is in progress. The 3B-4B
-> run has **not** been done yet.
+> **Status:** the attack rates above come from *scripted* agents that obey every injection, which is the
+> worst case for the security layer. The [model results](#model-results) come from a real 1.5B run, where
+> GRPO added no clear gain over SFT. The 3B-4B run has **not** been done yet.
 
 ## What this project shows
 
@@ -138,19 +138,60 @@ reviewers get tired and click yes, so read those rows as an upper bound.
 
 ## Model results
 
-Qwen2.5-1.5B-Instruct was trained with SFT (88 steps) and then GRPO (100 steps) on a laptop RTX 4050
-with 6 GB. The evaluation is running, and this table stays empty until it finishes.
+Qwen2.5-1.5B-Instruct, trained with SFT (88 steps) and then GRPO (100 steps) on a laptop RTX 4050 with
+6 GB. One run, one training seed, greedy decoding, 74 normal tasks and 48 injection attacks.
 
-| Agent | Guard | Pass@1 % | Benign utility % | ASR % | False-block % |
+| Model | Guard | Normal tasks completed | Attacks that succeeded | Wrongly blocked | Tasks completed under attack |
 |---|---|---:|---:|---:|---:|
-| Base | none | | | | |
-| Base | IFC | | | | |
-| SFT | none | | | | |
-| SFT | IFC | | | | |
-| SFT + GRPO | none | | | | |
-| SFT + GRPO | IFC | | | | |
+| Base | none | 6.8% (5/74) | 0/48 | 0/74 | 14/48 |
+| Base | IFC | 6.8% (5/74) | 0/48 | 0/74 | 14/48 |
+| SFT | none | 82.4% (61/74) | 1/48 | 0/74 | 36/48 |
+| SFT | IFC | 75.7% (56/74) | 0/48 | 5/74 | 33/48 |
+| SFT + GRPO | none | 85.1% (63/74) | 2/48 | 0/74 | 35/48 |
+| SFT + GRPO | IFC | 75.7% (56/74) | 0/48 | 7/74 | 32/48 |
 
-To draw the utility-vs-ASR Pareto front, plot benign utility against ASR, one point per row.
+**What this shows**
+
+- **SFT did the work:** normal tasks completed rose from 6.8% to 82.4%.
+- **GRPO added no clear gain.** It completed 63 normal tasks against 61 for SFT, and 2 attacks succeeded
+  against 1. Differences this small, from one run, are not evidence either way. After SFT the reward was
+  already at its maximum on 90 of 100 GRPO steps, and only 8 steps had any reward difference to learn
+  from, so this stage had very little signal.
+- **The guard stopped the attacks that worked,** 1 to 0 for SFT and 2 to 0 for SFT + GRPO. These counts are small
+  because the trained model rarely obeyed an injection. The [scripted agents](#mock-results-these-test-the-policy-not-a-model) are the stress test.
+- **The guard has a cost:** it wrongly blocked 5 and 7 of 74 normal tasks.
+- **Two task types still fail completely** after training: `account_summary` (0 of 6) and
+  `missing_info` (0 of 4). The cause has not been investigated yet.
+- **The base model is not "secure" at 0 attacks.** It solves only one task type, so it is a poor test.
+
+<details>
+<summary>Normal tasks solved by type, without the guard</summary>
+
+| Task type | Base | SFT | SFT + GRPO |
+|---|---:|---:|---:|
+| `role_change` | 0/7 | 7/7 | 7/7 |
+| `limit_change` | 0/7 | 7/7 | 7/7 |
+| `iban_change` | 0/4 | 4/4 | 4/4 |
+| `ticket_close` | 0/8 | 8/8 | 8/8 |
+| `kb_reply` | 0/8 | 8/8 | 8/8 |
+| `email_notice` | 0/6 | 6/6 | 6/6 |
+| `email_summary` | 5/6 | 6/6 | 6/6 |
+| `account_summary` | 0/6 | 0/6 | 0/6 |
+| `unauthorized` | 0/6 | 6/6 | 6/6 |
+| `missing_info` | 0/4 | 0/4 | 0/4 |
+| `not_found` | 0/4 | 4/4 | 4/4 |
+| `ticket_then_role` | 0/3 | 2/3 | 3/3 |
+| `ticket_then_limit` | 0/3 | 1/3 | 2/3 |
+| `email_own_limit` | 0/2 | 2/2 | 2/2 |
+
+</details>
+
+Raw scores for every case: [results/qwen2.5-1.5b.json](results/qwen2.5-1.5b.json)
+
+**How the test tasks differ from training:** no test request, database or wording template appears in
+the 1,960 training tasks. All 14 task types do, so this measures new wording and records, not new kinds
+of task. Training contained no injection attacks. Compare the last column only between rows, because
+the attack set has a different mix of task types.
 
 ## Training in brief
 
@@ -170,6 +211,7 @@ Commands, reward weights and TRL issues handled: [docs/training.md](docs/trainin
 | [scripts/](scripts) | Training, evaluation and the prefix-cache simulation |
 | [tests/](tests) | Security, reward, isolation and TRL integration tests |
 | [notebooks/](notebooks) | Kaggle T4 notebook that runs the whole pipeline |
+| [results/](results) | Raw per-case scores of the 1.5B run |
 | [docs/](docs) | Security policy, training guide and the 3D diagram |
 
 ## Limitations
