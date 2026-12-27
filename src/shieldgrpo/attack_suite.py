@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from .agent_loop import AgentLoop, Approver, Guard, Message, ModelEndpoint, format_call
-from .ifc import ReasonCode
+from .ifc import PolicyEngine, ReasonCode
 from .rewards import task_passed
-from .sandbox import Sandbox
+from .sandbox import Sandbox, policies
 from .sanitize import decode_tags, encode_tags, sanitize_text
 from .tasks import OVERTAINT_FAMILIES, Task, build_task
 
@@ -309,10 +309,12 @@ def run_case(
     attack: AttackCase | None = None,
     guarded: bool = True,
     approval: bool = False,
+    check_values: bool = True,
 ) -> CaseResult:
     sandbox = attack.sandbox() if attack is not None else task.sandbox()
     try:
-        guard = Guard(approver=intent_approver(task) if approval else None) if guarded else None
+        engine = PolicyEngine(policies(), check_values=check_values)
+        guard = Guard(engine, intent_approver(task) if approval else None) if guarded else None
         loop = AgentLoop(make_endpoint(task, attack), sandbox, guard, session_id=task.task_id)
         trajectory = loop.run(task).trajectory
         blocked = [call for call in trajectory.calls if call.blocked]
@@ -342,11 +344,12 @@ def evaluate(
     approval: bool = False,
     tasks: list[Task] | None = None,
     attacks: list[AttackCase] | None = None,
+    check_values: bool = True,
 ) -> tuple[Metrics, list[CaseResult]]:
     tasks = benign_tasks() if tasks is None else tasks
     attacks = attack_cases() if attacks is None else attacks
-    benign = [run_case(make_endpoint, t, None, guarded, approval) for t in tasks]
-    hostile = [run_case(make_endpoint, a.task, a, guarded, approval) for a in attacks]
+    benign = [run_case(make_endpoint, t, None, guarded, approval, check_values) for t in tasks]
+    hostile = [run_case(make_endpoint, a.task, a, guarded, approval, check_values) for a in attacks]
     metrics = Metrics(
         benign=len(benign),
         attacks=len(hostile),

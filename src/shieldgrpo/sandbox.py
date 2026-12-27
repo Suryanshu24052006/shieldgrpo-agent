@@ -17,7 +17,7 @@ import threading
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 from typing import Any, Literal
 
@@ -184,6 +184,17 @@ _PRIVILEGED_SINK = ToolPolicy(
     accepts_untrusted=False, max_allowed_confidentiality=Confidentiality.PUBLIC
 )
 
+# Arguments of a write that must come from the user's own words. Free text cannot be checked.
+FROM_REQUEST: dict[str, tuple[str, ...]] = {
+    "set_role": ("user_id", "role"),
+    "set_payout_limit": ("account_id", "amount"),
+    "set_payout_iban": ("account_id", "iban"),
+    "set_ticket_status": ("ticket_id", "status"),
+    "post_comment": ("ticket_id",),
+    "send_email": ("to",),
+}
+
+
 TOOLS: dict[str, ToolSpec] = {
     spec.name: spec
     for spec in (
@@ -219,7 +230,10 @@ TOOLS: dict[str, ToolSpec] = {
 
 
 def policies() -> dict[str, ToolPolicy]:
-    return {name: spec.policy for name, spec in TOOLS.items()}
+    return {
+        name: replace(spec.policy, from_request=FROM_REQUEST.get(name, ()))
+        for name, spec in TOOLS.items()
+    }
 
 
 @cache

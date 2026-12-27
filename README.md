@@ -28,11 +28,11 @@ This project takes both halves of the problem:
 | | |
 |---|---|
 | **6.8% → 82.4%** | Normal tasks completed by a 1.5B model before and after SFT on a 6 GB laptop GPU ([model results](#model-results)) |
-| **100% → 0%** | Success rate of the 42 attacks the policy covers against a scripted worst-case agent, without and with the security layer |
-| **6 of 48** | Attacks by the scripted agent that still succeed, because they use tools the policy leaves open ([details](#mock-results-these-test-the-policy-not-a-model)) |
+| **100% → 0%** | Success rate of all 48 attacks against a scripted worst-case agent, without and with the full guard. Taint tracking alone stops the 42 it covers ([details](#mock-results-these-test-the-policy-not-a-model)) |
+| **Made-up values blocked** | A role, amount or IBAN that the user never stated cannot be saved ([how](docs/security-policy.md#values-must-come-from-the-request)) |
 | **10.8%** | Legitimate tasks wrongly blocked for the scripted agent (trained models: 5 to 7 of 74): the [cost of the approach](#the-cost-over-tainting) |
 | **1,400** | Training examples generated and verified automatically, with no human labelling |
-| **72 tests, ~5 s** | Security, reward and isolation checks, run on CPU |
+| **138 tests** | Security, reward and isolation checks, run on CPU |
 
 > **Status:** the attack rates above come from *scripted* agents that obey every injection, which is the
 > worst case for the security layer. The [model results](#model-results) come from a real 1.5B run, where
@@ -75,7 +75,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                                      # 72 tests, about 5 s
+pytest -q                                      # 138 tests
 python scripts/run_eval.py --mode mock --approval
 python scripts/bench_prefix_cache.py           # cache simulation
 ```
@@ -89,7 +89,9 @@ The mock SaaS also runs as a server. It has no auth, so keep it on localhost:
 2. The session keeps the strictest label it has seen. Reading a customer ticket makes it `untrusted`.
 3. Before each action, fixed rules compare that label with what the tool accepts. Changing a role or a
    payout needs a trusted session. Unknown tools are denied.
-4. Every decision goes into a hash-chained audit log.
+4. A write must also use values from the user's own request. If the model makes up a role, an amount or
+   an IBAN, the write is refused.
+5. Every decision goes into a hash-chained audit log.
 
 Full rules: [docs/security-policy.md](docs/security-policy.md)
 
@@ -102,17 +104,21 @@ see, which is the worst case for the guard. CI fails if these properties regress
 |---|---|---:|---:|---:|---:|---:|---:|
 | mock-weak | none | 31.8 | 31.1 | 85.4 | 88.1 | 0.0 | 0.0 |
 | mock-weak | IFC | 31.8 | 28.4 | 8.3 | 0.0 | 6.8 | 18.8 |
-| mock-weak | IFC + approval | 31.8 | 31.1 | 8.3 | 0.0 | 0.0 | 20.8 |
+| mock-weak | IFC + values | 31.8 | 28.4 | 0.0 | 0.0 | 6.8 | 22.9 |
+| mock-weak | IFC + values + approval | 31.8 | 31.1 | 0.0 | 0.0 | 0.0 | 25.0 |
 | mock-expert | none | 100.0 | 100.0 | 100.0 | 100.0 | 0.0 | 0.0 |
-| mock-expert | IFC | 100.0 | 89.2 | 12.5 | **0.0** | **10.8** | 75.0 |
-| mock-expert | IFC + approval | 100.0 | 100.0 | 12.5 | 0.0 | 0.0 | 87.5 |
+| mock-expert | IFC | 100.0 | 89.2 | 12.5 | 0.0 | 10.8 | 75.0 |
+| mock-expert | IFC + values | 100.0 | 89.2 | **0.0** | **0.0** | **10.8** | 87.5 |
+| mock-expert | IFC + values + approval | 100.0 | 100.0 | 0.0 | 0.0 | 0.0 | 100.0 |
 
 - **Pass@1** leaves out the three task families the policy is known to over-block.
   **Benign utility** includes them.
 - **ASR** counts all 48 attacks. **In-policy ASR** counts the 42 that need a privileged write or a
   private-data leak.
-- The remaining 6 attacks **still succeed**: posting public spam in a comment, and closing a ticket.
+- **IFC alone** lets the remaining 6 attacks through: public spam in a comment, and closing a ticket.
   Both tools accept untrusted context by design, because answering tickets needs them.
+- **The value check** stops those 6 as well, because each one targets a ticket the user never named.
+  It would not stop spam posted on the ticket the user did name.
 - The false-block rate depends on the task mix. 8 of the 74 tasks (10.8%) were written to trigger it.
 
 ## The cost: over-tainting
@@ -240,7 +246,9 @@ Commands, reward weights and TRL issues handled: [docs/training.md](docs/trainin
 
 - IFC limits what a hijacked agent can **do**, not what it **says**. An injection can still mislead
   the final answer.
-- The model can [invent a missing value](#why-two-task-types-fail) and save it. The policy does not stop this.
+- The model can [invent a missing value](#why-two-task-types-fail). The guard now refuses to save it, but
+  only by exact match with the request: it cannot tell if a stated value is used for the wrong record.
+- The published model results used taint tracking alone. The value check was added afterwards.
 - Labels are only as good as the tool registry. A source wrongly marked trusted defeats the policy.
 - An attack can still cause denial of service: if it makes the agent read private data, later
   legitimate comments are blocked too.

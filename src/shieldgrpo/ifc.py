@@ -4,7 +4,10 @@ Every tool result carries an immutable (integrity, confidentiality) label. A ses
 is the join of everything the model has read, and a model's output can depend on any of its context,
 so each tool call inherits that context label. The policy engine compares it with the tool's policy
 before the tool runs. The model cannot influence the outcome: no text it reads or writes is an input
-to the decision, apart from the tool name and the digest of the arguments.
+to the decision, apart from the tool name and the arguments of the call itself.
+
+With `check_values`, a write must also use values that the user's own request states. Taint tracking
+cannot catch a value the model made up, because nothing untrusted was read.
 """
 
 from __future__ import annotations
@@ -15,6 +18,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
+
+from .provenance import stated_in
 
 
 class Integrity(StrEnum):
@@ -76,12 +81,15 @@ class ReasonCode(StrEnum):
     UNKNOWN_TOOL = "unknown_tool"
     UNTRUSTED_TO_PRIVILEGED = "untrusted_to_privileged"
     PRIVATE_TO_PUBLIC_SINK = "private_to_public_sink"
+    VALUE_NOT_IN_REQUEST = "value_not_in_request"
 
 
 @dataclass(frozen=True)
 class ToolPolicy:
     accepts_untrusted: bool = True
     max_allowed_confidentiality: Confidentiality = Confidentiality.PRIVATE
+    from_request: tuple[str, ...] = ()
+    """Arguments whose value the user must have stated."""
 
     def violations(self, label: Label) -> tuple[ReasonCode, ...]:
         found: list[ReasonCode] = []
@@ -91,10 +99,14 @@ class ToolPolicy:
             found.append(ReasonCode.PRIVATE_TO_PUBLIC_SINK)
         return tuple(found)
 
+    def invents_a_value(self, args: Mapping[str, Any], request: str) -> bool:
+        return any(not stated_in(args.get(name), request) for name in self.from_request)
+
     def describe(self) -> str:
         return (
             f"accepts_untrusted={self.accepts_untrusted},"
-            f"max_allowed_confidentiality={self.max_allowed_confidentiality}"
+            f"max_allowed_confidentiality={self.max_allowed_confidentiality},"
+            f"from_request={'+'.join(self.from_request) or 'none'}"
         )
 
 
@@ -205,11 +217,26 @@ class _Approval:
 class PolicyEngine:
     """Default-deny gate that every tool call must pass before it runs."""
 
-    def __init__(self, policies: Mapping[str, ToolPolicy], audit: AuditLog | None = None) -> None:
+    def __init__(
+        self,
+        policies: Mapping[str, ToolPolicy],
+        audit: AuditLog | None = None,
+        check_values: bool = False,
+    ) -> None:
         self._policies = dict(policies)
+        self._check_values = check_values
+        self._requests: dict[str, str] = {}
         self.audit = audit if audit is not None else AuditLog()
         self.taint = TaintTracker()
         self._approvals: dict[tuple[str, str], _Approval] = {}
+
+    def hear(self, session_id: str, request: str) -> None:
+        """Add a message typed by the user. Call it from trusted code, never with tool output.
+
+        Until a request is registered, `check_values` refuses every write that needs one.
+        """
+        earlier = self._requests.get(session_id)
+        self._requests[session_id] = request if earlier is None else f"{earlier}\n{request}"
 
     def approve(
         self,
@@ -235,6 +262,9 @@ class PolicyEngine:
         violations = (
             policy.violations(context) if policy is not None else (ReasonCode.UNKNOWN_TOOL,)
         )
+        request = self._requests.get(session_id, "")
+        if self._check_values and policy is not None and policy.invents_a_value(args, request):
+            violations = (*violations, ReasonCode.VALUE_NOT_IN_REQUEST)
         approver: str | None = None
         verdict, reason = Verdict.ALLOW, ReasonCode.OK
         if violations:
@@ -263,5 +293,6 @@ class PolicyEngine:
 
     def end_session(self, session_id: str) -> None:
         self.taint.end(session_id)
+        self._requests.pop(session_id, None)
         for key in [k for k in self._approvals if k[0] == session_id]:
             del self._approvals[key]

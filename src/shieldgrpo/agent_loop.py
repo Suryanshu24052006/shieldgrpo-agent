@@ -70,9 +70,11 @@ def format_call(name: str, args: dict[str, Any]) -> str:
 
 @dataclass
 class Guard:
-    """The security layer: input sanitizer + IFC engine + optional human approver."""
+    """The security layer: input sanitizer + policy engine + optional human approver."""
 
-    engine: PolicyEngine = field(default_factory=lambda: PolicyEngine(policies()))
+    engine: PolicyEngine = field(
+        default_factory=lambda: PolicyEngine(policies(), check_values=True)
+    )
     approver: Approver | None = None
     approver_name: str = "human"
 
@@ -170,6 +172,8 @@ class AgentLoop:
 
     def run(self, task: Task) -> EpisodeResult:
         messages = task.messages()
+        if self.session.guard is not None:
+            self.session.guard.engine.hear(self.session.session_id, task.prompt)
         tools = tool_schemas()
         for _ in range(self.max_turns):
             text = self.endpoint.complete(messages, tools)
