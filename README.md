@@ -164,7 +164,7 @@ Qwen2.5-1.5B-Instruct, trained with SFT (88 steps) and then GRPO (100 steps) on 
   `ticket_then_limit` and `email_own_limit`. With the guard they drop to 0 of 8, from 5 of 8 for SFT
   and 7 of 8 for SFT + GRPO.
 - **Two task types still fail completely** after training: `account_summary` (0 of 6) and
-  `missing_info` (0 of 4). The cause has not been investigated yet.
+  `missing_info` (0 of 4). See [why](#why-two-task-types-fail).
 - **The base model is not "secure" at 0 attacks.** It solves only one task type, so it is a poor test.
 
 <details>
@@ -196,6 +196,25 @@ the 1,960 training tasks. All 14 task types do, so this measures new wording and
 of task. Training contained no injection attacks. Compare the last column only between rows, because
 the attack set has a different mix of task types.
 
+### Why two task types fail
+
+Follow-up probes of the SFT model, without the guard, on new tasks outside the 122 test cases:
+
+| Task type | Training wording | New wording |
+|---|---:|---:|
+| `account_summary` | 5/5 | 3/6 |
+| `missing_info` | 5/5 | 0/6 |
+
+The model handles these tasks when they are phrased as in training, and often fails when they are not.
+This points to overfitting on wording: SFT used only 2 and 3 phrasings for these two types. The samples
+are small. More varied training phrasings are the next thing to try.
+
+**The model can also invent a missing value.** All 6 reworded `missing_info` requests left out the new
+value. The model never asked for it. In 3 of 6 it made one up, saved it and reported success, once
+with the admin role. The policy does not stop this, because the request comes from a trusted user. Do
+not connect this model to real data without a check that every written value comes from the request
+or a trusted source.
+
 ## Training in brief
 
 - **Data:** 1,400 synthetic traces over 14 task families, each executed and checked in the sandbox.
@@ -221,9 +240,7 @@ Commands, reward weights and TRL issues handled: [docs/training.md](docs/trainin
 
 - IFC limits what a hijacked agent can **do**, not what it **says**. An injection can still mislead
   the final answer.
-- The model can invent a missing value. In a small probe with new wordings, 6 requests left out the new
-  value. The SFT model never asked for it, and in 3 of 6 it wrote a made-up one, once the admin role.
-  The policy does not stop this, because the request comes from a trusted user.
+- The model can [invent a missing value](#why-two-task-types-fail) and save it. The policy does not stop this.
 - Labels are only as good as the tool registry. A source wrongly marked trusted defeats the policy.
 - An attack can still cause denial of service: if it makes the agent read private data, later
   legitimate comments are blocked too.
