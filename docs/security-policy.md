@@ -43,6 +43,8 @@ groups. If no request was registered for the session, the write is refused. A hu
   named still gets through.
 - Values from an earlier message in the same session. After "make U-2 an admin", the request "change the
   role of U-1" can still be filled with admin. Start a new session for each request.
+- Neighbouring numbers read as one: "accounts 12 345" also counts as stating 12345. This is the cost of
+  accepting `3 500`.
 - An IBAN cut short, if the user wrote the last characters as separate groups.
 - Attacker text that the user pastes into the request counts as the user's own words.
 
