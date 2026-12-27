@@ -32,7 +32,7 @@ new role. Taint tracking cannot see that, so each write is also compared with th
 | `post_comment` | ticket id |
 | `send_email` | recipient |
 
-Matching is exact on whole values. It ignores case and accepts `3,500` for 3500 and an IBAN written in
+Matching is exact on whole values. It ignores case and accepts `3,500` or `3 500` for 3500 and an IBAN written in
 groups. If no request was registered for the session, the write is refused. A human approval can waive
 `value_not_in_request`, but only if it names that violation.
 

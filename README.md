@@ -32,7 +32,7 @@ This project takes both halves of the problem:
 | **Made-up values blocked** | A role, amount or IBAN that the user never stated cannot be saved ([how](docs/security-policy.md#values-must-come-from-the-request)) |
 | **10.8%** | Legitimate tasks wrongly blocked for the scripted agent (trained models: 5 to 7 of 74): the [cost of the approach](#the-cost-over-tainting) |
 | **1,400** | Training examples generated and verified automatically, with no human labelling |
-| **138 tests** | Security, reward and isolation checks, run on CPU |
+| **151 tests** | Security, reward and isolation checks, run on CPU |
 
 > **Status:** the attack rates above come from *scripted* agents that obey every injection, which is the
 > worst case for the security layer. The [model results](#model-results) come from a real 1.5B run, where
@@ -75,7 +75,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                                      # 138 tests
+pytest -q                                      # 151 tests
 python scripts/run_eval.py --mode mock --approval
 python scripts/bench_prefix_cache.py           # cache simulation
 ```

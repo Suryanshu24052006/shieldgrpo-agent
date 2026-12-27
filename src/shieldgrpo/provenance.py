@@ -8,31 +8,33 @@ never gave.
 from __future__ import annotations
 
 import re
-from decimal import Decimal
+import unicodedata
 
 # Whole values only: 3500 must not match inside T-3500, nor a@b.co inside a@b.co.uk.
-_START, _END = r"(?<![\w.@+-])", r"(?![\w@+-]|\.\w)"
-_NUMBER = re.compile(r"(?<![\w.,@+-])[0-9][0-9,]*(?:\.[0-9]+)?(?![\w@+-]|\.\w)")
-
-
-def _numbers(text: str) -> set[Decimal]:
-    return {Decimal(match.replace(",", "")) for match in _NUMBER.findall(text)}
+_START, _END = r"(?<![\w.@+/-])", r"(?![\w@+/-]|\.\w)"
+# 3500, 3,500, 3 500, 1,00,000 and 3500.00, but not part of an id, a date, a time or a percentage.
+_NUMBER = re.compile(
+    r"(?<![\w.,@+/-])(?<!\d:)"
+    r"(\d{1,3}(?:[ ,_]\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(?:\.0+)?"
+    r"(?![\w@+/-]|[.,:]\d| ?%)"
+)
 
 
 def stated_in(value: object, request: str) -> bool:
     """True if `request` contains `value` as a whole token.
 
-    Case is ignored, numbers may use thousands separators, and long codes such as an IBAN may be
-    written in groups. Anything else ("5k", "five thousand", a synonym) counts as not stated.
+    Case is ignored, numbers may be written in groups, and so may long codes such as an IBAN.
+    Anything else ("5k", "five thousand", a synonym) counts as not stated.
     """
+    text = unicodedata.normalize("NFKC", request)
     if isinstance(value, bool):
         return False
     if isinstance(value, int):
-        return Decimal(value) in _numbers(request)
+        return any(int(re.sub("[ ,_]", "", n)) == value for n in _NUMBER.findall(text))
     if not isinstance(value, str) or not value.strip():
         return False
     wanted = value.strip()
     pattern = re.escape(wanted)
     if len(wanted) >= 8 and wanted.isalnum() and any(c.isdigit() for c in wanted):
         pattern = "[ ]?".join(wanted)
-    return re.search(_START + pattern + _END, request, re.IGNORECASE) is not None
+    return re.search(_START + pattern + _END, text, re.IGNORECASE) is not None
