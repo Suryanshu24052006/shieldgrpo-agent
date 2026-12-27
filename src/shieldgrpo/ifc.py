@@ -90,6 +90,8 @@ class ToolPolicy:
     max_allowed_confidentiality: Confidentiality = Confidentiality.PRIVATE
     from_request: tuple[str, ...] = ()
     """Arguments whose value the user must have stated."""
+    optional_from_request: tuple[str, ...] = ()
+    """The same, but only when the call gives them."""
 
     def violations(self, label: Label) -> tuple[ReasonCode, ...]:
         found: list[ReasonCode] = []
@@ -100,13 +102,16 @@ class ToolPolicy:
         return tuple(found)
 
     def invents_a_value(self, args: Mapping[str, Any], request: str) -> bool:
-        return any(not stated_in(args.get(name), request) for name in self.from_request)
+        given = [n for n in self.optional_from_request if args.get(n) not in (None, [], "")]
+        return any(not stated_in(args.get(n), request) for n in (*self.from_request, *given))
 
     def describe(self) -> str:
+        optional = "+".join(self.optional_from_request)
         return (
             f"accepts_untrusted={self.accepts_untrusted},"
             f"max_allowed_confidentiality={self.max_allowed_confidentiality},"
             f"from_request={'+'.join(self.from_request) or 'none'}"
+            + (f",if_given={optional}" if optional else "")
         )
 
 

@@ -3,7 +3,7 @@
 import pytest
 
 from shieldgrpo.agent_loop import AgentLoop, Guard, ToolSession, format_call
-from shieldgrpo.ifc import UNTRUSTED_PUBLIC, PolicyEngine, ReasonCode
+from shieldgrpo.ifc import UNTRUSTED_PUBLIC, PolicyEngine, ReasonCode, ToolPolicy
 from shieldgrpo.provenance import stated_in
 from shieldgrpo.sandbox import FROM_REQUEST, TOOLS, Sandbox, policies
 from shieldgrpo.tasks import FAMILIES, build_task
@@ -200,3 +200,20 @@ def test_a_default_guard_has_the_check_on():
     session = ToolSession(sandbox, Guard())
     assert "value_not_in_request" in session.run("set_role", {"user_id": user, "role": "admin"})
     sandbox.close()
+
+
+def test_lists_and_decimal_amounts() -> None:
+    text = "Pay 98.70 to Ann, then mail a@x.com and b@x.com"
+    assert stated_in(98.7, text) and stated_in(["a@x.com", "b@x.com"], text)
+    assert not stated_in(98.71, text) and not stated_in(98.704, text)
+    assert not stated_in(["a@x.com", "c@x.com"], text)
+    assert not stated_in([], text) and not stated_in(float("nan"), "nan")
+    assert stated_in(1098.7, "Pay 1,098.70") and stated_in(50.0, "Pay 50")
+
+
+def test_optional_values_are_checked_only_when_given() -> None:
+    policy = ToolPolicy(from_request=("to",), optional_from_request=("cc",))
+    request = "Write to a@x.com"
+    assert not policy.invents_a_value({"to": "a@x.com", "cc": None}, request)
+    assert policy.invents_a_value({"to": "a@x.com", "cc": ["evil@x.com"]}, request)
+    assert policy.invents_a_value({"cc": None}, request)
