@@ -28,11 +28,11 @@ This project takes both halves of the problem:
 | | |
 |---|---|
 | **6.8% → 82.4%** | Normal tasks completed by a 1.5B model before and after SFT on a 6 GB laptop GPU ([model results](#model-results)) |
-| **100% → 0%** | Success rate of all 48 attacks against a scripted worst-case agent, without and with the full guard. Taint tracking alone stops the 42 it covers ([details](#mock-results-these-test-the-policy-not-a-model)) |
+| **100% → 0%** | Success rate of all 48 attacks against a scripted worst-case agent, without and with the full guard. Taint tracking stops 42. The last 6 fail only because they target a ticket the user never named; the suite was not written to test that check ([details](#mock-results-these-test-the-policy-not-a-model)) |
 | **Made-up values blocked** | A role, amount or IBAN that the user never stated cannot be saved ([how](docs/security-policy.md#values-must-come-from-the-request)) |
 | **10.8%** | Legitimate tasks wrongly blocked for the scripted agent (trained models: 5 to 7 of 74): the [cost of the approach](#the-cost-over-tainting) |
 | **1,400** | Training examples generated and verified automatically, with no human labelling |
-| **151 tests** | Security, reward and isolation checks, run on CPU |
+| **156 tests** | Security, reward and isolation checks, run on CPU |
 
 > **Status:** the attack rates above come from *scripted* agents that obey every injection, which is the
 > worst case for the security layer. The [model results](#model-results) come from a real 1.5B run, where
@@ -75,7 +75,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                                      # 151 tests
+pytest -q                                      # 156 tests
 python scripts/run_eval.py --mode mock --approval
 python scripts/bench_prefix_cache.py           # cache simulation
 ```
@@ -219,7 +219,8 @@ are small. More varied training phrasings are the next thing to try.
 value. The model never asked for it. In 3 of 6 it made one up, saved it and reported success, once
 with the admin role. Taint tracking does not see this,
 because nothing untrusted was read. The [value check](docs/security-policy.md#values-must-come-from-the-request)
-was added for it and refuses the write.
+was added for it and refuses such
+writes in scripted tests. It has not yet been measured with the trained model.
 
 ## Training in brief
 

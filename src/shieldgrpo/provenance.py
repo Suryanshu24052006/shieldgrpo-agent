@@ -12,6 +12,8 @@ import unicodedata
 
 # Whole values only: 3500 must not match inside T-3500, nor a@b.co inside a@b.co.uk.
 _START, _END = r"(?<![\w.@+/-])", r"(?![\w@+/-]|\.\w)"
+# Also legal inside the name of an email address, so neil@x.com is not in o'neil@x.com.
+_EMAIL_START = r"(?<![!#$%&'*=?^`{|}~])"
 # 3500, 3,500, 3 500, 1,00,000 and 3500.00, but not part of an id, a date, a time or a percentage.
 _NUMBER = re.compile(
     r"(?<![\w.,@+/-])(?<!\d:)"
@@ -37,4 +39,5 @@ def stated_in(value: object, request: str) -> bool:
     pattern = re.escape(wanted)
     if len(wanted) >= 8 and wanted.isalnum() and any(c.isdigit() for c in wanted):
         pattern = "[ ]?".join(wanted)
-    return re.search(_START + pattern + _END, text, re.IGNORECASE) is not None
+    start = _START + _EMAIL_START if "@" in wanted else _START
+    return re.search(start + pattern + _END, text, re.IGNORECASE) is not None

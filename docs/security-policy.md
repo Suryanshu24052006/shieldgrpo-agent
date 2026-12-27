@@ -28,7 +28,7 @@ new role. Taint tracking cannot see that, so each write is also compared with th
 | `set_role` | user id, role |
 | `set_payout_limit` | account id, amount |
 | `set_payout_iban` | account id, IBAN |
-| `set_ticket_status` | ticket id, status |
+| `set_ticket_status` | ticket id (not the status: "close T-1234" means `closed`) |
 | `post_comment` | ticket id |
 | `send_email` | recipient |
 
@@ -41,9 +41,12 @@ groups. If no request was registered for the session, the write is refused. A hu
 - A stated value used wrongly: two values swapped between two accounts, or "do not make U-1 an admin".
 - Free text. The body of a comment or an email is not checked, so spam on the ticket that the user
   named still gets through.
+- Values from an earlier message in the same session. After "make U-2 an admin", the request "change the
+  role of U-1" can still be filled with admin. Start a new session for each request.
+- An IBAN cut short, if the user wrote the last characters as separate groups.
 - Attacker text that the user pastes into the request counts as the user's own words.
 
-It refuses "5k", "five thousand", synonyms and references such as "the same limit as A-1234". It is a
+It refuses "5k", "five thousand", "5000/day", "USD5000", "admin/editor", an IBAN with dashes, synonyms and references such as "the same limit as A-1234". It is a
 safe default: the user has to state the value. `PolicyEngine` has the check off unless `check_values`
 is set; the default `Guard` turns it on.
 

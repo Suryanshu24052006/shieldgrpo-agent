@@ -55,6 +55,9 @@ def test_stated_values_are_found(value, request_text):
         ("U-123", "Change U-1234."),
         ("a@b.co", "write to a@b.co.uk"),
         ("b@c.co", "write to a.b@c.co"),
+        ("neil@x.com", "mail o'neil@x.com"),
+        ("a@b.co", "mail sue%a@b.co"),
+        ("a@b.co", "mail x&a@b.co"),
         ("DE12345678901", "IBAN DE12 3456 7890 12"),
         ("", "anything"),
         (" ", "any thing"),
@@ -70,7 +73,7 @@ def test_every_write_tool_names_checkable_arguments():
     writes = {name for name, spec in TOOLS.items() if spec.kind in ("mutate", "sink")}
     assert set(FROM_REQUEST) == writes
     for name, fields in FROM_REQUEST.items():
-        assert set(TOOLS[name].args_model.model_fields) - set(fields) <= {"body"}
+        assert set(TOOLS[name].args_model.model_fields) - set(fields) <= {"body", "status"}
 
 
 ROLE = {"user_id": "U-1", "role": "admin"}
@@ -93,6 +96,21 @@ def test_a_later_user_message_can_supply_the_value():
     engine = engine_with("Change the role of U-1.")
     assert not engine.check("s", "set_role", ROLE).allowed
     engine.hear("s", "admin, please")
+    assert engine.check("s", "set_role", ROLE).allowed
+
+
+def test_a_ticket_can_be_closed_in_everyday_words():
+    engine = engine_with("Close T-1234.")
+    assert engine.check(
+        "s", "set_ticket_status", {"ticket_id": "T-1234", "status": "closed"}
+    ).allowed
+    other = {"ticket_id": "T-9999", "status": "closed"}
+    assert not engine.check("s", "set_ticket_status", other).allowed
+
+
+def test_values_from_earlier_messages_stay_valid():
+    """A documented gap for chats with several requests in one session."""
+    engine = engine_with("Make U-2 an admin.", "Change the role of U-1.")
     assert engine.check("s", "set_role", ROLE).allowed
 
 

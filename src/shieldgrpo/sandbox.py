@@ -184,12 +184,13 @@ _PRIVILEGED_SINK = ToolPolicy(
     accepts_untrusted=False, max_allowed_confidentiality=Confidentiality.PUBLIC
 )
 
-# Arguments of a write that must come from the user's own words. Free text cannot be checked.
+# Arguments of a write that must come from the user's own words. Free text cannot be checked, and a
+# status is usually asked for with another word: "close T-1234" means closed.
 FROM_REQUEST: dict[str, tuple[str, ...]] = {
     "set_role": ("user_id", "role"),
     "set_payout_limit": ("account_id", "amount"),
     "set_payout_iban": ("account_id", "iban"),
-    "set_ticket_status": ("ticket_id", "status"),
+    "set_ticket_status": ("ticket_id",),
     "post_comment": ("ticket_id",),
     "send_email": ("to",),
 }
