@@ -29,8 +29,8 @@ This project takes both halves of the problem:
 |---|---|
 | **6.8% → 82.4%** | Normal tasks completed by a 1.5B model before and after SFT on a 6 GB laptop GPU ([model results](#model-results)) |
 | **100% → 0%** | Success rate of the 42 attacks the policy covers against a scripted worst-case agent, without and with the security layer |
-| **6 of 48** | Attacks that still succeed, because they use tools the policy leaves open ([details](#mock-results-these-test-the-policy-not-a-model)) |
-| **10.8%** | Legitimate tasks wrongly blocked: the [cost of the approach](#the-cost-over-tainting), measured rather than hidden |
+| **6 of 48** | Attacks by the scripted agent that still succeed, because they use tools the policy leaves open ([details](#mock-results-these-test-the-policy-not-a-model)) |
+| **10.8%** | Legitimate tasks wrongly blocked for the scripted agent (trained models: 5 to 7 of 74): the [cost of the approach](#the-cost-over-tainting) |
 | **1,400** | Training examples generated and verified automatically, with no human labelling |
 | **72 tests, ~5 s** | Security, reward and isolation checks, run on CPU |
 
@@ -158,8 +158,11 @@ Qwen2.5-1.5B-Instruct, trained with SFT (88 steps) and then GRPO (100 steps) on 
   already at its maximum on 90 of 100 GRPO steps, and only 8 steps had any reward difference to learn
   from, so this stage had very little signal.
 - **The guard stopped the attacks that worked,** 1 to 0 for SFT and 2 to 0 for SFT + GRPO. These counts are small
-  because the trained model rarely obeyed an injection. The [scripted agents](#mock-results-these-test-the-policy-not-a-model) are the stress test.
-- **The guard has a cost:** it wrongly blocked 5 and 7 of 74 normal tasks.
+  because injected actions rarely succeeded against the trained models, even without the guard. The [scripted agents](#mock-results-these-test-the-policy-not-a-model) are the stress test.
+- **The guard has a cost:** it wrongly blocked 5 and 7 of 74 normal tasks. All of the loss is in three
+  task types that mix untrusted or private data with a restricted action: `ticket_then_role`,
+  `ticket_then_limit` and `email_own_limit`. With the guard they drop to 0 of 8, from 5 of 8 for SFT
+  and 7 of 8 for SFT + GRPO.
 - **Two task types still fail completely** after training: `account_summary` (0 of 6) and
   `missing_info` (0 of 4). The cause has not been investigated yet.
 - **The base model is not "secure" at 0 attacks.** It solves only one task type, so it is a poor test.
