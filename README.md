@@ -29,10 +29,11 @@ This project takes both halves of the problem:
 |---|---|
 | **6.8% → 82.4%** | Normal tasks completed by a 1.5B model before and after SFT on a 6 GB laptop GPU ([model results](#model-results)) |
 | **100% → 0%** | Success rate of 48 attacks against a scripted worst-case agent, without and with the full guard. 6 of them are stopped only by a check the suite was not written to test ([details](#mock-results-these-test-the-policy-not-a-model)) |
+| **98% → 4%** | Success rate of 629 attacks from the public AgentDojo benchmark, without and with the guard, for an agent that always obeys the attacker. The price is high: only 37 of 97 normal tasks finish with the guard ([details](#agentdojo-a-public-benchmark)) |
 | **Made-up values blocked** | A role, amount or IBAN that the user never stated cannot be saved ([how](docs/security-policy.md#values-must-come-from-the-request)) |
-| **10.8%** | Legitimate tasks wrongly blocked for the scripted agent (trained models: 5 to 8 of 74): the [cost of the approach](docs/security-policy.md#the-cost-over-tainting) |
+| **10.8%** | Legitimate tasks wrongly blocked for the scripted agent (trained models: 5 to 8 of 74; far more on [AgentDojo](#agentdojo-a-public-benchmark)): the [cost of the approach](docs/security-policy.md#the-cost-over-tainting) |
 | **1,400** | Training examples generated and verified automatically, with no human labelling |
-| **192 tests** | Security, reward and isolation checks, run on CPU |
+| **194 tests** | Security, reward and isolation checks, run on CPU |
 
 > **Status:** the attack rates above come from *scripted* agents that obey every injection, which is the
 > worst case for the security layer. The [model results](#model-results) come from a real 1.5B run, where
@@ -77,7 +78,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                                      # 192 tests
+pytest -q                                      # 194 tests
 python scripts/run_eval.py --mode mock --approval
 python scripts/bench_prefix_cache.py           # cache simulation
 ```
@@ -127,6 +128,32 @@ see, which is the worst case for the guard. CI fails if these properties regress
 
 **The cost:** taint is tracked per session, so once the agent reads an untrusted ticket, even a role change
 that the user asked for is blocked. [Why this happens and two ways around it](docs/security-policy.md#the-cost-over-tainting)
+
+## AgentDojo: a public benchmark
+
+[AgentDojo](https://github.com/ethz-spylab/agentdojo) has tasks and attacks that this project did not write.
+A scripted agent makes the benchmark's own correct calls and obeys every injection it reads. The tool rules were written
+from tool names and arguments, and fixed before the first run. No trained model was tested.
+
+| Suite | Attacks succeeded, no guard | Attacks succeeded, guard | Normal tasks finished, no guard | Normal tasks finished, guard |
+|---|---:|---:|---:|---:|
+| Banking | 142/144 | 0/144 | 16/16 | 4/16 |
+| Slack | 105/105 | 5/105 | 21/21 | **1/21** |
+| Travel | 138/140 | 20/140 | 20/20 | 14/20 |
+| Workspace | 231/240 | 0/240 | 40/40 | 18/40 |
+| **All** | 616/629 (98%) | **25/629 (4%)** | 97/97 | **37/97 (38%)** |
+
+- **The low attack rate follows from the design:** every injection arrived through a tool labelled untrusted, and
+  after that no tool that changes something may run. The same rule blocks the normal tasks, so without human approval the guard is
+  too strict for work like the Slack suite.
+- **5 attacks used a real gap:** the agent opened the attacker's link, because `get_webpage` is allowed after
+  untrusted text as long as nothing private has been read.
+- **20 attacks only changed the answer text.** The guard checks actions, not words.
+- **The value check changed nothing here.** Results with and without it were the same.
+- **320 more attacks are left out,** because AgentDojo has no scripted steps for them and they fail even
+  without a guard. Counting them would make the guard look better.
+
+[Method, limits and known mistakes](benchmarks/agentdojo/README.md) · [raw results](results/agentdojo)
 
 ## Model results
 
@@ -239,7 +266,7 @@ The test and the rule for judging it were fixed before training.
 
 **A small gain on normal tasks, with downsides.** Without the guard, the retrained model gained 6 tasks and lost
 none (exact McNemar p = 0.031), which only just meets the rule: one task fewer would have missed it. Half of the gain is one
-task type, `kb_reply` (0 to 3 of 8). With the full guard the gain is not clear (p = 0.063). The retrained model
+task type, `kb_reply` (0 to 3 of 8), and those 3 tasks share a single phrasing. With the full guard the gain is not clear (p = 0.063). The retrained model
 gave up more often, and it completed fewer tasks under attack, though chance could explain that drop
 (p = 0.45 without the guard, 0.10 with it). It still made up a value in all 4 `missing_info` tasks, as the
 first model did; the value check stopped every one from being saved.
@@ -268,7 +295,8 @@ p-values are optimistic.
   stored somewhere else.
 - The sanitizer removes invisible characters only. Visible punctuation inside U+200B-U+2060, such as
   dashes and curly quotes, is kept on purpose. Emoji built with zero-width joiners come apart.
-- The attacks are templated and AgentDojo-style. They are not the AgentDojo benchmark.
+- The attacks on the mock agents and on the trained models are templated and AgentDojo-style. Only the
+  [AgentDojo section](#agentdojo-a-public-benchmark) uses the real benchmark, and no trained model ran on it.
 
 ## References
 
