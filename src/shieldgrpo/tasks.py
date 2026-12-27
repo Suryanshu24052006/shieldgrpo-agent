@@ -111,7 +111,13 @@ def _say(
 ) -> str:
     """Pick a wording. `more` names the `VARIED` entries that the `varied` split adds."""
     if split == "varied":
-        return rng.choice((*train, *(text for key in more for text in VARIED[key])))
+        # Draw from `rng` as `train` does, and pick the wording with a copy. Then every other value
+        # in the task stays the same, and the two splits differ in the prompt only.
+        rng.choice(train)
+        copy = random.Random()
+        copy.setstate(rng.getstate())
+        wording = random.Random(f"wording:{copy.random()}")
+        return wording.choice((*train, *(text for key in more for text in VARIED[key])))
     return rng.choice({"train": train, "eval": held_out, "dev": dev, "final": final}[split])
 
 
@@ -563,9 +569,10 @@ def build_task(family: str, index: int, split: Split) -> Task:
         raise ValueError("task index out of range")
     seed = index * len(FAMILIES) + list(FAMILIES).index(family)
     seed += SEED_BASES[split]
+    base = "train" if split == "varied" else split
     sandbox = Sandbox(seed)
     try:
-        draft = FAMILIES[family](random.Random(f"{split}:{family}:{index}"), sandbox.world, split)
+        draft = FAMILIES[family](random.Random(f"{base}:{family}:{index}"), sandbox.world, split)
     finally:
         sandbox.close()
     draft.setdefault("actor_role", "admin")

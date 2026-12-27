@@ -91,8 +91,14 @@ def test_varied_wordings_never_appear_in_a_test_split(split):
     assert not seen & {shape(task.prompt) for task in tasks}
 
 
-def test_the_published_training_split_is_unchanged():
-    for family in FAMILIES:
-        task = build_task(family, 3, "train")
-        assert task.seed == build_task(family, 3, "varied").seed
-        assert task.task_id == f"train-{family}-3"
+@pytest.mark.parametrize("family", FAMILIES)
+def test_varied_differs_from_train_in_the_prompt_only(family):
+    changed = 0
+    for index in range(100):
+        train, varied = (
+            build_task(family, index, split).model_dump(exclude={"task_id"})
+            for split in ("train", "varied")
+        )
+        changed += train.pop("prompt") != varied.pop("prompt")
+        assert train == varied
+    assert changed >= 70
