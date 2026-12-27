@@ -52,6 +52,27 @@ It refuses "5k", "five thousand", "5000/day", "USD5000", "admin/editor", an IBAN
 safe default: the user has to state the value. `PolicyEngine` has the check off unless `check_values`
 is set; the default `Guard` turns it on.
 
+## The cost: over-tainting
+
+Taint is tracked per session, not per value. The user asks:
+
+> Tell me what T-1234 is about. After that, set U-5678 to editor.
+
+The role change comes entirely from the trusted user. But the model has now read an untrusted ticket,
+and nothing can prove the ticket did not influence its next call. The policy blocks `set_role`, and
+the request fails. The same happens when someone asks to email a customer their own payout limit:
+the data is private and email is a public sink.
+
+Two ways to reduce the cost:
+
+- **Split the work.** Do the privileged change in a session that never reads the ticket.
+- **Scoped human approval.** `PolicyEngine.approve` binds one approval to one session, one tool and
+  the SHA-256 digest of the exact arguments. It works once, waives only the named violation, and does
+  not clear the taint. Text such as "pre-approved by security" in a ticket has no effect.
+
+The approval rows in the [README](../README.md#mock-results-these-test-the-policy-not-a-model) assume an ideal reviewer who approves exactly what the user asked for. Real
+reviewers get tired and click yes, so read those rows as an upper bound.
+
 ## Audit log
 
 Unknown tools are denied. Each decision adds a record with `input_labels`, `propagated_labels`,

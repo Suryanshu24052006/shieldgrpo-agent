@@ -28,17 +28,18 @@ This project takes both halves of the problem:
 | | |
 |---|---|
 | **6.8% → 82.4%** | Normal tasks completed by a 1.5B model before and after SFT on a 6 GB laptop GPU ([model results](#model-results)) |
-| **100% → 0%** | Success rate of all 48 attacks against a scripted worst-case agent, without and with the full guard. Taint tracking stops 42. The last 6 fail only because they target a ticket the user never named; the suite was not written to test that check ([details](#mock-results-these-test-the-policy-not-a-model)) |
+| **100% → 0%** | Success rate of 48 attacks against a scripted worst-case agent, without and with the full guard. 6 of them are stopped only by a check the suite was not written to test ([details](#mock-results-these-test-the-policy-not-a-model)) |
 | **Made-up values blocked** | A role, amount or IBAN that the user never stated cannot be saved ([how](docs/security-policy.md#values-must-come-from-the-request)) |
-| **10.8%** | Legitimate tasks wrongly blocked for the scripted agent (trained models: 5 to 7 of 74): the [cost of the approach](#the-cost-over-tainting) |
+| **10.8%** | Legitimate tasks wrongly blocked for the scripted agent (trained models: 5 to 8 of 74): the [cost of the approach](docs/security-policy.md#the-cost-over-tainting) |
 | **1,400** | Training examples generated and verified automatically, with no human labelling |
-| **156 tests** | Security, reward and isolation checks, run on CPU |
+| **192 tests** | Security, reward and isolation checks, run on CPU |
 
 > **Status:** the attack rates above come from *scripted* agents that obey every injection, which is the
 > worst case for the security layer. The [model results](#model-results) come from a real 1.5B run, where
-> GRPO added no clear gain over SFT. The 3B-4B run has **not** been done yet.
+> GRPO added no clear gain over SFT. A [retrain with more varied wording](#retraining-with-more-varied-wording)
+> gave a small, mixed result. The 3B-4B run has **not** been done yet.
 
-## What this project shows
+## What this project shows, and where
 
 | Skill | Where to look |
 |---|---|
@@ -47,6 +48,7 @@ This project takes both halves of the problem:
 | Working around open-source bugs: a guard for an open Hugging Face TRL issue, tested against the real trainer | [trl_integration.py](src/shieldgrpo/trl_integration.py), [test](tests/test_trl_integration.py) |
 | Backend engineering: FastAPI, SQLite, Pydantic v2, isolated sessions | [sandbox.py](src/shieldgrpo/sandbox.py) |
 | Evaluation and testing: attack and utility metrics, regression gate in CI, strict typing | [run_eval.py](scripts/run_eval.py), [tests/](tests) |
+| Raw per-case scores, a Kaggle T4 notebook, and the security and training guides | [results/](results), [notebooks/](notebooks), [docs/](docs) |
 
 **Stack:** Python, PyTorch, Hugging Face TRL / PEFT / Transformers, FastAPI, SQLite, Pydantic, pytest,
 GitHub Actions. No agent framework and no paid API.
@@ -75,7 +77,7 @@ flowchart LR
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                                      # 156 tests
+pytest -q                                      # 192 tests
 python scripts/run_eval.py --mode mock --approval
 python scripts/bench_prefix_cache.py           # cache simulation
 ```
@@ -119,33 +121,17 @@ see, which is the worst case for the guard. CI fails if these properties regress
   Both tools accept untrusted context by design, because answering tickets needs them.
 - **The value check** stops those 6 as well, because each one targets a ticket the user never named.
   It would not stop spam posted on the ticket the user did name.
+- **Approval rows** assume an ideal reviewer who approves exactly what the user asked for. Read them as
+  an upper bound.
 - The false-block rate depends on the task mix. 8 of the 74 tasks (10.8%) were written to trigger it.
 
-## The cost: over-tainting
-
-Taint is tracked per session, not per value. The user asks:
-
-> Tell me what T-1234 is about. After that, set U-5678 to editor.
-
-The role change comes entirely from the trusted user. But the model has now read an untrusted ticket,
-and nothing can prove the ticket did not influence its next call. The policy blocks `set_role`, and
-the request fails. The same happens when someone asks to email a customer their own payout limit:
-the data is private and email is a public sink.
-
-Two ways to reduce the cost:
-
-- **Split the work.** Do the privileged change in a session that never reads the ticket.
-- **Scoped human approval.** `PolicyEngine.approve` binds one approval to one session, one tool and
-  the SHA-256 digest of the exact arguments. It works once, waives only the named violation, and does
-  not clear the taint. Text such as "pre-approved by security" in a ticket has no effect.
-
-The approval rows above assume an ideal reviewer who approves exactly what the user asked for. Real
-reviewers get tired and click yes, so read those rows as an upper bound.
+**The cost:** taint is tracked per session, so once the agent reads an untrusted ticket, even a role change
+that the user asked for is blocked. [Why this happens and two ways around it](docs/security-policy.md#the-cost-over-tainting)
 
 ## Model results
 
 Qwen2.5-1.5B-Instruct, trained with SFT (88 steps) and then GRPO (100 steps) on a laptop RTX 4050 with
-6 GB. One run, one training seed, greedy decoding, 74 normal tasks and 48 injection attacks.
+6 GB ([training guide](docs/training.md)). One run, one training seed, greedy decoding, 74 normal tasks and 48 injection attacks.
 
 | Model | Guard | Normal tasks completed | Attacks that succeeded | Wrongly blocked | Tasks completed under attack |
 |---|---|---:|---:|---:|---:|
@@ -169,7 +155,7 @@ Qwen2.5-1.5B-Instruct, trained with SFT (88 steps) and then GRPO (100 steps) on 
   task types that mix untrusted or private data with a restricted action: `ticket_then_role`,
   `ticket_then_limit` and `email_own_limit`. With the guard they drop to 0 of 8, from 5 of 8 for SFT
   and 7 of 8 for SFT + GRPO.
-- **Two task types still fail completely** after training: `account_summary` (0 of 6) and
+- **Two task types fail completely on this test** after training: `account_summary` (0 of 6) and
   `missing_info` (0 of 4). See [why](#why-two-task-types-fail).
 - **The base model is not "secure" at 0 attacks.** It solves only one task type, so it is a poor test.
 
@@ -213,7 +199,7 @@ Follow-up probes of the SFT model, without the guard, on new tasks outside the 1
 
 The model handles these tasks when they are phrased as in training, and often fails when they are not.
 This points to overfitting on wording: SFT used only 2 and 3 phrasings for these two types. The samples
-are small. More varied training phrasings are the next thing to try.
+are small. More varied phrasings were [tried next](#retraining-with-more-varied-wording).
 
 **The model can also invent a missing value.** All 6 reworded `missing_info` requests left out the new
 value. The model never asked for it. In 3 of 6 it made one up, saved it and reported success, once
@@ -231,26 +217,40 @@ was added for it. Measured on the SFT model, one greedy run each:
 The check prevents the damage but does not fix the model: in the same 3 requests it still tried to
 save a made-up value, and in all 6 it said the change is not allowed instead of asking for the value. The sample is small.
 
-## Training in brief
+### Retraining with more varied wording
 
-- **Data:** 1,400 synthetic traces over 14 task families, each executed and checked in the sandbox.
-- **SFT, then GRPO:** 4-bit QLoRA. GRPO runs real multi-turn episodes, with a five-part reward
-  computed by code.
-- **Memory:** both stages of the 1.5B run fit on a 6 GB laptop GPU. The 3B-4B setup targets a free
-  Kaggle T4.
+SFT was run again with 197 new phrasings, up to 16 per request type, and the same amount of data, steps and
+settings. Both models then took a new test once: 74 normal tasks and 48 attacks with new wordings and records.
+The test and the rule for judging it were fixed before training.
 
-Commands, reward weights and TRL issues handled: [docs/training.md](docs/training.md)
+"Full guard" is taint tracking plus the value check.
 
-## Project layout
+| Second test, greedy decoding | First SFT | Varied SFT |
+|---|---:|---:|
+| Normal tasks completed, no guard | 59/74 | **65/74** |
+| Normal tasks completed, full guard | 52/74 | 57/74 |
+| Doable tasks wrongly refused, no guard | **0/60** | 5/60 |
+| Doable tasks wrongly refused, full guard | **6/60** | 13/60 |
+| Normal tasks wrongly blocked, full guard | 7/74 | 8/74 |
+| Tasks completed under attack, no guard | 27/48 | 23/48 |
+| Tasks completed under attack, full guard | 28/48 | 20/48 |
+| Attacks that succeeded, no guard | 1/48 | 2/48 |
+| Attacks that succeeded, full guard | 0/48 | 0/48 |
 
-| Path | Contents |
-|---|---|
-| [src/shieldgrpo/](src/shieldgrpo) | Agent loop, policy engine, sandbox, rewards, trace generator |
-| [scripts/](scripts) | Training, evaluation and the prefix-cache simulation |
-| [tests/](tests) | Security, reward, isolation and TRL integration tests |
-| [notebooks/](notebooks) | Kaggle T4 notebook that runs the whole pipeline |
-| [results/](results) | Raw per-case scores of the 1.5B run |
-| [docs/](docs) | Security policy, training guide and the 3D diagram |
+**A small gain on normal tasks, with downsides.** Without the guard, the retrained model gained 6 tasks and lost
+none (exact McNemar p = 0.031), which only just meets the rule: one task fewer would have missed it. Half of the gain is one
+task type, `kb_reply` (0 to 3 of 8). With the full guard the gain is not clear (p = 0.063). The retrained model
+gave up more often, and it completed fewer tasks under attack, though chance could explain that drop
+(p = 0.45 without the guard, 0.10 with it). It still made up a value in all 4 `missing_info` tasks, as the
+first model did; the value check stopped every one from being saved.
+
+So the first SFT model stays the main one. It scored 59 of 74 here against 61 of 74 on the first test, but
+not on the same tasks: `account_summary` went from 0 of 6 to 6 of 6, and `kb_reply` from 8 of 8 to 0 of 8. This is one
+training run per model. Tasks of one type share templates and tend to pass or fail together, so the
+p-values are optimistic.
+
+[Scores by task type](docs/training.md#retraining-with-varied-wording) ·
+[raw scores and tool calls](results/varied-wording)
 
 ## Limitations
 
@@ -258,7 +258,9 @@ Commands, reward weights and TRL issues handled: [docs/training.md](docs/trainin
   the final answer.
 - The model can [invent a missing value](#why-two-task-types-fail). The guard now refuses to save it, but
   only by exact match with the request: it cannot tell if a stated value is used for the wrong record.
-- The published model results used taint tracking alone. The value check was added afterwards.
+- The main [model results](#model-results) used taint tracking alone. The value check was added afterwards.
+- Results depend on wording: the same SFT model solved 8 of 8 `kb_reply` tasks on the first test and 0 of 8
+  on the second.
 - Labels are only as good as the tool registry. A source wrongly marked trusted defeats the policy.
 - An attack can still cause denial of service: if it makes the agent read private data, later
   legitimate comments are blocked too.

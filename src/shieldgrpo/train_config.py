@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Any
 
 DEFAULT_MODEL = "Qwen/Qwen2.5-3B-Instruct"
-SUPPORTED_MODELS = (DEFAULT_MODEL, "Qwen/Qwen3-4B")
 ATTENTION = "sdpa"
 SFT_MAX_LENGTH = 2560
 GROUP_SIZE = 4

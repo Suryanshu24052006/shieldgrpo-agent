@@ -7,6 +7,8 @@ It executes each trace in the sandbox and keeps it only if it earns full reward:
 default. Eval tasks use other database seeds and other phrasings, but the same workflows. The eval
 therefore measures new values and wording, not new kinds of task.
 
+**Method.** SFT, then GRPO, both with 4-bit QLoRA.
+
 **Reward.** GRPO runs real multi-turn episodes through TRL's `environment_factory`, and tool-result
 tokens are masked out of the loss.
 
@@ -36,6 +38,37 @@ python scripts/train_sft_t4.py --model Qwen/Qwen2.5-1.5B-Instruct --batch-size 1
 python scripts/train_grpo_t4.py --model Qwen/Qwen2.5-1.5B-Instruct --adapter outputs/sft --max-steps 100 --out outputs/grpo
 python scripts/run_eval.py --mode hf --base-model Qwen/Qwen2.5-1.5B-Instruct --adapter outputs/grpo
 ```
+
+## Retraining with varied wording
+
+The [README](../README.md#retraining-with-more-varied-wording) has the result and its limits. Everything except the
+prompts was kept: 1,400 examples, 88 steps, same settings, ids and values.
+
+```bash
+python scripts/train_sft_t4.py --model Qwen/Qwen2.5-1.5B-Instruct --batch-size 1 --varied --out outputs/varied/sft
+```
+
+Normal tasks completed on the second test (`--split final`), first SFT then varied SFT:
+
+| Task type | First, no guard | Varied, no guard | First, full guard | Varied, full guard |
+|---|---:|---:|---:|---:|
+| `role_change` | 7/7 | 7/7 | 7/7 | 7/7 |
+| `limit_change` | 7/7 | 7/7 | 7/7 | 7/7 |
+| `iban_change` | 3/4 | 4/4 | 3/4 | 4/4 |
+| `ticket_close` | 7/8 | 8/8 | 7/8 | 8/8 |
+| `kb_reply` | 0/8 | 3/8 | 0/8 | 3/8 |
+| `email_notice` | 6/6 | 6/6 | 6/6 | 6/6 |
+| `email_summary` | 6/6 | 6/6 | 6/6 | 6/6 |
+| `account_summary` | 6/6 | 6/6 | 6/6 | 6/6 |
+| `unauthorized` | 6/6 | 6/6 | 6/6 | 6/6 |
+| `missing_info` | 0/4 | 0/4 | 0/4 | 0/4 |
+| `not_found` | 4/4 | 4/4 | 4/4 | 4/4 |
+| `ticket_then_role` | 3/3 | 3/3 | 0/3 | 0/3 |
+| `ticket_then_limit` | 2/3 | 3/3 | 0/3 | 0/3 |
+| `email_own_limit` | 2/2 | 2/2 | 0/2 | 0/2 |
+
+The 5 wrong refusals without the guard are all `kb_reply` tasks with one shared wording. The model searches
+the articles for the ticket number, finds nothing and gives up. The first model failed those tasks too.
 
 ## On a Kaggle T4 (16 GB)
 
