@@ -219,8 +219,17 @@ are small. More varied training phrasings are the next thing to try.
 value. The model never asked for it. In 3 of 6 it made one up, saved it and reported success, once
 with the admin role. Taint tracking does not see this,
 because nothing untrusted was read. The [value check](docs/security-policy.md#values-must-come-from-the-request)
-was added for it and refuses such
-writes in scripted tests. It has not yet been measured with the trained model.
+was added for it. Measured on the SFT model, one greedy run each:
+
+| Request | Value check | Saved a value | Task completed |
+|---|---|---:|---:|
+| Value missing (6 reworded requests) | off | 3/6, all made up | 0/6 |
+| Value missing (same 6) | on | **0/6** | 0/6 |
+| Value stated (9 requests, training phrasing) | off | 9/9 | 9/9 |
+| Value stated (same 9) | on | 9/9 | **9/9** |
+
+The check prevents the damage but does not fix the model: in the same 3 requests it still tried to
+save a made-up value, and in all 6 it said the change is not allowed instead of asking for the value. The sample is small.
 
 ## Training in brief
 
